@@ -1,0 +1,118 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Phase balancer",
+        "description": "Fuse and phase measurement for the house. The balancer starts in shadow mode: it computes and shows, but controls nothing.",
+        "data": {
+          "fuse_a": "Main fuse per phase",
+          "margin_a": "Margin below the fuse",
+          "phase_l1": "Current L1",
+          "phase_l2": "Current L2",
+          "phase_l3": "Current L3",
+          "hold_s": "Lower after (seconds over target)",
+          "recover_s": "Raise after (seconds with room)",
+          "stale_s": "Failsafe when the measurement is older than"
+        }
+      }
+    },
+    "error": {
+      "same_phase_sensor": "Choose three different sensors for L1, L2 and L3."
+    },
+    "abort": {
+      "already_configured": "The phase balancer is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Phase balancer",
+        "data": {
+          "fuse_a": "Main fuse per phase",
+          "margin_a": "Margin below the fuse",
+          "phase_l1": "Current L1",
+          "phase_l2": "Current L2",
+          "phase_l3": "Current L3",
+          "hold_s": "Lower after (seconds over target)",
+          "recover_s": "Raise after (seconds with room)",
+          "stale_s": "Failsafe when the measurement is older than"
+        }
+      }
+    },
+    "error": {
+      "same_phase_sensor": "Choose three different sensors for L1, L2 and L3."
+    }
+  },
+  "config_subentries": {
+    "device": {
+      "entry_type": "Device",
+      "initiate_flow": {
+        "user": "Add device"
+      },
+      "step": {
+        "user": {
+          "title": "New device",
+          "data": {
+            "name": "Name",
+            "kind": "Type"
+          }
+        },
+        "details": {
+          "title": "{name}",
+          "description": "The phases decide where the device takes room. Without a request sensor, what the device draws now counts as its wish.",
+          "data": {
+            "phases": "Phases",
+            "power_sensor": "Power sensor",
+            "control_entity": "Control entity (not used in shadow mode)",
+            "request_sensor": "Request from a planner (optional)",
+            "max_kw": "Maximum power",
+            "min_kw": "Least useful power",
+            "priority": "Priority (10 wins)",
+            "default_class": "Class when no planner names one",
+            "min_interval_s": "Least time between raises"
+          }
+        },
+        "reconfigure": {
+          "title": "{name}",
+          "data": {
+            "phases": "Phases",
+            "power_sensor": "Power sensor",
+            "control_entity": "Control entity (not used in shadow mode)",
+            "request_sensor": "Request from a planner (optional)",
+            "max_kw": "Maximum power",
+            "min_kw": "Least useful power",
+            "priority": "Priority (10 wins)",
+            "default_class": "Class when no planner names one",
+            "min_interval_s": "Least time between raises"
+          }
+        }
+      },
+      "error": {
+        "no_phase": "Choose at least one phase.",
+        "min_over_max": "The least power cannot be higher than the maximum."
+      },
+      "abort": {
+        "reconfigure_successful": "The device is updated."
+      }
+    }
+  },
+  "selector": {
+    "kind": {
+      "options": {
+        "battery": "Battery",
+        "charger": "EV charger",
+        "heater": "Heater (on/off)",
+        "heat_pump": "Heat pump",
+        "relay": "Relay load (on/off)"
+      }
+    },
+    "klass": {
+      "options": {
+        "maste": "Must",
+        "planerad": "Planned",
+        "komfort": "Comfort",
+        "overskott": "Surplus"
+      }
+    }
+  }
+}

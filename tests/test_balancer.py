@@ -1,0 +1,107 @@
+from datetime import datetime, timedelta
+
+from custom_components.phase_balancer.balancer import (
+    Balancer, DeviceSpec, Request, a_to_kw, allocate, free_per_phase, kw_to_a,
+)
+
+T0 = datetime(2026, 12, 4, 18, 0, 0)
+L1, L2, L3 = 0, 1, 2
+
+
+def test_conversions_round_trip():
+    assert round(kw_to_a(11.04, 3), 2) == 16.0
+    assert round(a_to_kw(16, 3), 2) == 11.04
+    assert round(kw_to_a(0.92, 1), 1) == 4.0
+
+
+def test_free_per_phase_takes_device_draw_back_out():
+    car = DeviceSpec("car", "Bil", (L1, L2, L3), 11.0)
+    # 14 A on every phase, of which the car draws 10 A per phase
+    free = free_per_phase([14, 14, 14], 16, 1, [car], {"car": a_to_kw(10, 3)})
+    assert [round(f, 2) for f in free] == [11.0, 11.0, 11.0]
+
+
+def test_single_phase_load_only_uses_its_own_phase():
+    el = DeviceSpec("el1", "Element L1", (L1,), 1.0, on_off=True)
+    alloc, left = allocate([el], {"el1": Request(1.0)}, [10.0, 0.5, 10.0])
+    assert alloc["el1"] == 1.0
+    assert round(left[L1], 2) == round(10 - kw_to_a(1.0, 1), 2)
+    assert left[L2] == 0.5
+
+
+def test_on_off_device_gets_nothing_when_it_does_not_fit():
+    el = DeviceSpec("el2", "Element L2", (L2,), 1.0, on_off=True)
+    alloc, left = allocate([el], {"el2": Request(1.0)}, [10.0, 3.0, 10.0])
+    assert alloc["el2"] == 0.0
+    assert left[L2] == 3.0
+
+
+def test_class_beats_priority_and_priority_breaks_ties():
+    battery = DeviceSpec("bat", "Batteri", (L1, L2, L3), 10.0, priority=8, default_class="planerad")
+    car = DeviceSpec("car", "Bil", (L1, L2, L3), 11.0, min_kw=4.1, priority=5, default_class="planerad")
+    free = [12.0, 12.0, 12.0]   # about 8.3 kW three-phase
+    alloc, _ = allocate([car, battery], {"bat": Request(6.0), "car": Request(11.0)}, free)
+    assert alloc["bat"] == 6.0          # higher priority in the same class goes first
+    assert alloc["car"] == 0.0          # 2.3 kW left is under the car's 4.1 kW minimum
+    alloc, _ = allocate([car, battery], {"bat": Request(6.0), "car": Request(11.0, cls="maste")}, free)
+    assert round(alloc["car"], 2) == round(a_to_kw(12, 3), 2)   # a must-class request wins over priority
+    assert alloc["bat"] == 0.0
+
+
+def test_limit_goes_down_after_hold_and_at_once_over_the_fuse():
+    car = DeviceSpec("car", "Bil", (L1, L2, L3), 11.0, min_kw=4.1)
+    b = Balancer(16, 1, [car], hold_s=45, recover_s=180)
+    draw = {"car": a_to_kw(10, 3)}
+    req = {"car": Request(a_to_kw(10, 3))}
+    # 15.5 A on L2: over the 15 A target but under the fuse -> wait for hold_s
+    b.update(T0, [12, 15.5, 12], draw, req)
+    assert b.devices["car"].limit_kw == 11.0
+    b.update(T0 + timedelta(seconds=50), [12, 15.5, 12], draw, req)
+    assert round(b.devices["car"].limit_kw, 2) == round(a_to_kw(9.5, 3), 2)
+    assert b.devices["car"].limited
+    # 17 A on L2: over the fuse -> down at once
+    b.update(T0 + timedelta(seconds=55), [12, 17, 12], draw, req)
+    assert round(b.devices["car"].limit_kw, 2) == round(a_to_kw(8, 3), 2)
+    assert b.devices["car"].day["sankningar"] == 2
+
+
+def test_limit_goes_up_only_after_recover_time():
+    el = DeviceSpec("el", "Element", (L2,), 1.0, on_off=True)
+    b = Balancer(16, 1, [el], hold_s=45, recover_s=180)
+    on = {"el": Request(1.0)}
+    b.update(T0, [5, 17, 5], {"el": 1.0}, on)
+    assert b.devices["el"].limit_kw == 0.0
+    b.update(T0 + timedelta(seconds=60), [5, 6, 5], {"el": 0.0}, on)
+    assert b.devices["el"].limit_kw == 0.0
+    b.update(T0 + timedelta(seconds=250), [5, 6, 5], {"el": 0.0}, on)
+    assert b.devices["el"].limit_kw == 1.0
+    assert not b.limiting
+
+
+def test_device_without_request_is_not_limited():
+    pool = DeviceSpec("pool", "Pool", (L3,), 2.0, on_off=True, default_class="overskott")
+    b = Balancer(16, 1, [pool])
+    b.update(T0, [16.5, 16.5, 16.5], {}, {})
+    assert b.devices["pool"].limit_kw == 2.0
+    assert not b.limiting
+
+
+def test_statistics_book_minutes_over_target_and_lost_energy():
+    car = DeviceSpec("car", "Bil", (L1, L2, L3), 11.0)
+    b = Balancer(16, 1, [car], hold_s=0)
+    draw = {"car": 6.9}
+    req = {"car": Request(6.9)}
+    b.update(T0, [16.5, 16.5, 16.5], draw, req)
+    b.update(T0 + timedelta(minutes=4), [16.5, 16.5, 16.5], draw, req)
+    assert round(b.day["over_mal_min"], 1) == 4.0
+    assert round(b.day["over_sakring_min"], 1) == 4.0
+    d = b.devices["car"]
+    assert round(d.day["begransad_min"], 1) == 4.0
+    assert d.day["forlorad_kwh"] > 0
+    assert b.info()["tyngsta_fas"] == 1
+
+
+def test_left_kw_is_set_by_the_fullest_phase():
+    b = Balancer(16, 1, [])
+    b.update(T0, [5, 12, 3], {}, {})
+    assert round(b.left_kw, 2) == round(a_to_kw(3, 3), 2)

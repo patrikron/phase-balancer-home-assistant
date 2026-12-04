@@ -1,0 +1,200 @@
+"""Connects the balancer to Home Assistant: reads phase currents, device power and requests.
+
+Shadow mode only: the hub computes and publishes limits, it never writes to any device.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timedelta
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfPower
+from homeassistant.core import Event, HomeAssistant, State, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.util import dt as dt_util
+
+from .balancer import Balancer, DeviceSpec, Request
+from .const import (
+    CONF_CLASS, CONF_FUSE_A, CONF_HOLD_S, CONF_KIND, CONF_MARGIN_A, CONF_MAX_KW, CONF_MIN_INTERVAL_S,
+    CONF_MIN_KW, CONF_PHASE_L1, CONF_PHASE_L2, CONF_PHASE_L3, CONF_PHASES, CONF_POWER_SENSOR,
+    CONF_PRIORITY, CONF_RECOVER_S, CONF_REQUEST_SENSOR, CONF_STALE_S, DEFAULTS, DOMAIN, ON_OFF_KINDS,
+    PHASE_NAMES, SUBENTRY_DEVICE, UPDATE_INTERVAL_S,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+STATUS_OK = "ok"
+STATUS_LIMITING = "begransar"
+STATUS_FAILSAFE = "failsafe"
+STATUS_STARTING = "startar"
+
+
+def _float(state: State | None) -> float | None:
+    if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE, ""):
+        return None
+    try:
+        return float(state.state)
+    except (TypeError, ValueError):
+        return None
+
+
+def power_kw(state: State | None) -> float | None:
+    """A power sensor's value in kW (W is converted)."""
+    v = _float(state)
+    if v is None:
+        return None
+    unit = (state.attributes.get("unit_of_measurement") or "").strip()
+    if unit == UnitOfPower.WATT:
+        return v / 1000
+    if unit == UnitOfPower.MEGA_WATT:
+        return v * 1000
+    return v
+
+
+def read_request(state: State | None, now: datetime) -> Request | None:
+    """A planner's request sensor: state = kW, attributes min_kw, klass, giltig_till, skal."""
+    kw = power_kw(state)
+    if kw is None or kw <= 0:
+        return None
+    attrs = state.attributes
+    until = attrs.get("giltig_till")
+    if until:
+        parsed = dt_util.parse_datetime(str(until))
+        if parsed is not None and dt_util.as_utc(parsed) < dt_util.as_utc(now):
+            return None
+    min_kw = attrs.get("min_kw")
+    try:
+        min_kw = None if min_kw is None else float(min_kw)
+    except (TypeError, ValueError):
+        min_kw = None
+    cls = attrs.get("klass") or attrs.get("prioritet")
+    return Request(kw=kw, min_kw=min_kw, cls=str(cls) if cls else None, reason=str(attrs.get("skal") or ""))
+
+
+class PhaseBalancerHub:
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        self.hass, self.entry = hass, entry
+        cfg = {**DEFAULTS, **entry.data, **entry.options}
+        self.cfg = cfg
+        self.phase_ids = [cfg.get(CONF_PHASE_L1), cfg.get(CONF_PHASE_L2), cfg.get(CONF_PHASE_L3)]
+        self.devices: dict[str, dict[str, Any]] = {
+            sid: dict(sub.data) | {"name": sub.title}
+            for sid, sub in entry.subentries.items() if sub.subentry_type == SUBENTRY_DEVICE
+        }
+        self.specs = [self._spec(sid, d) for sid, d in self.devices.items()]
+        self.balancer = Balancer(float(cfg[CONF_FUSE_A]), float(cfg[CONF_MARGIN_A]), self.specs,
+                                 hold_s=float(cfg[CONF_HOLD_S]), recover_s=float(cfg[CONF_RECOVER_S]))
+        self.status = STATUS_STARTING
+        self.measurement_age_s: float | None = None
+        self.draws: dict[str, float] = {}
+        self._unsubs: list = []
+
+    @property
+    def signal(self) -> str:
+        return f"{DOMAIN}_{self.entry.entry_id}_update"
+
+    @staticmethod
+    def _spec(sid: str, d: dict[str, Any]) -> DeviceSpec:
+        phases = tuple(PHASE_NAMES.index(p) for p in d.get(CONF_PHASES, PHASE_NAMES) if p in PHASE_NAMES) or (0, 1, 2)
+        return DeviceSpec(
+            id=sid,
+            name=d["name"],
+            phases=phases,
+            max_kw=float(d.get(CONF_MAX_KW, 0) or 0),
+            min_kw=float(d.get(CONF_MIN_KW, 0) or 0),
+            priority=int(d.get(CONF_PRIORITY, 5)),
+            default_class=d.get(CONF_CLASS, "komfort"),
+            on_off=d.get(CONF_KIND) in ON_OFF_KINDS,
+            min_interval_s=float(d.get(CONF_MIN_INTERVAL_S, 0) or 0),
+        )
+
+    # ---------- lifecycle ----------
+    @callback
+    def async_start(self) -> None:
+        watched = [e for e in self.phase_ids if e]
+        for d in self.devices.values():
+            watched += [e for e in (d.get(CONF_POWER_SENSOR), d.get(CONF_REQUEST_SENSOR)) if e]
+        if watched:
+            self._unsubs.append(async_track_state_change_event(self.hass, watched, self._on_change))
+        self._unsubs.append(async_track_time_interval(self.hass, self._on_tick, timedelta(seconds=UPDATE_INTERVAL_S)))
+        self.async_update()
+
+    @callback
+    def async_stop(self) -> None:
+        while self._unsubs:
+            self._unsubs.pop()()
+
+    @callback
+    def _on_change(self, _event: Event) -> None:
+        self.async_update()
+
+    @callback
+    def _on_tick(self, _now: datetime) -> None:
+        self.async_update()
+
+    # ---------- the loop ----------
+    def _phase_currents(self, now: datetime) -> list[float] | None:
+        states = [self.hass.states.get(e) if e else None for e in self.phase_ids]
+        values = [_float(s) for s in states]
+        if any(v is None for v in values):
+            self.measurement_age_s = None
+            return None
+        newest = max(s.last_reported for s in states)
+        self.measurement_age_s = max(0.0, (now - newest).total_seconds())
+        if self.measurement_age_s > float(self.cfg[CONF_STALE_S]):
+            return None
+        return [abs(v) for v in values]
+
+    def _requests(self, now: datetime) -> dict[str, Request]:
+        out: dict[str, Request] = {}
+        for spec in self.specs:
+            d = self.devices[spec.id]
+            if d.get(CONF_REQUEST_SENSOR):
+                req = read_request(self.hass.states.get(d[CONF_REQUEST_SENSOR]), now)
+                if req:
+                    out[spec.id] = req
+                continue
+            # No planner: the device asks for what it draws now (an element for its full power)
+            draw = self.draws.get(spec.id, 0.0)
+            if draw > 0.05:
+                out[spec.id] = Request(kw=spec.max_kw if spec.on_off and spec.max_kw > 0 else draw)
+        return out
+
+    @callback
+    def async_update(self) -> None:
+        now = dt_util.utcnow()
+        self.draws = {}
+        for spec in self.specs:
+            kw = power_kw(self.hass.states.get(self.devices[spec.id].get(CONF_POWER_SENSOR) or ""))
+            self.draws[spec.id] = max(0.0, kw or 0.0)
+        currents = self._phase_currents(now)
+        if currents is None:
+            if self.status != STATUS_FAILSAFE:
+                _LOGGER.warning("Fasmätningen saknas eller är för gammal (%s s); failsafe", self.measurement_age_s)
+            self.status = STATUS_FAILSAFE
+        else:
+            self.balancer.update(now, currents, self.draws, self._requests(now))
+            self.status = STATUS_LIMITING if self.balancer.limiting else STATUS_OK
+        async_dispatcher_send(self.hass, self.signal)
+
+    def info(self) -> dict[str, Any]:
+        return {
+            "lage": "skugga",
+            "matningens_alder_s": None if self.measurement_age_s is None else round(self.measurement_age_s, 1),
+            "sakring_a": self.balancer.fuse_a,
+            **self.balancer.info(),
+            "enheter": [
+                {
+                    "namn": spec.name,
+                    "faser": [PHASE_NAMES[p] for p in spec.phases],
+                    "drar_kw": round(self.draws.get(spec.id, 0.0), 2),
+                    "tilldelad_kw": round(self.balancer.devices[spec.id].limit_kw, 2),
+                    "begart_kw": round(self.balancer.devices[spec.id].requested_kw, 2),
+                    "begransad": self.balancer.devices[spec.id].limited,
+                }
+                for spec in self.specs
+            ],
+        }

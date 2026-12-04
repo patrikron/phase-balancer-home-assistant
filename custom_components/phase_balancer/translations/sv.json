@@ -1,0 +1,118 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Fasbalanserare",
+        "description": "Säkring och fasmätning för huset. Balanseraren startar i skuggläge: den räknar och visar, men styr ingenting.",
+        "data": {
+          "fuse_a": "Huvudsäkring per fas",
+          "margin_a": "Marginal under säkringen",
+          "phase_l1": "Ström L1",
+          "phase_l2": "Ström L2",
+          "phase_l3": "Ström L3",
+          "hold_s": "Sänk efter (sekunder över målet)",
+          "recover_s": "Höj efter (sekunder med utrymme)",
+          "stale_s": "Failsafe när mätningen är äldre än"
+        }
+      }
+    },
+    "error": {
+      "same_phase_sensor": "Välj tre olika sensorer för L1, L2 och L3."
+    },
+    "abort": {
+      "already_configured": "Fasbalanseraren är redan konfigurerad."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Fasbalanserare",
+        "data": {
+          "fuse_a": "Huvudsäkring per fas",
+          "margin_a": "Marginal under säkringen",
+          "phase_l1": "Ström L1",
+          "phase_l2": "Ström L2",
+          "phase_l3": "Ström L3",
+          "hold_s": "Sänk efter (sekunder över målet)",
+          "recover_s": "Höj efter (sekunder med utrymme)",
+          "stale_s": "Failsafe när mätningen är äldre än"
+        }
+      }
+    },
+    "error": {
+      "same_phase_sensor": "Välj tre olika sensorer för L1, L2 och L3."
+    }
+  },
+  "config_subentries": {
+    "device": {
+      "entry_type": "Enhet",
+      "initiate_flow": {
+        "user": "Lägg till enhet"
+      },
+      "step": {
+        "user": {
+          "title": "Ny enhet",
+          "data": {
+            "name": "Namn",
+            "kind": "Typ"
+          }
+        },
+        "details": {
+          "title": "{name}",
+          "description": "Faserna avgör var enheten tar utrymme. Utan begäran-sensor räknas det enheten drar just nu som dess önskan.",
+          "data": {
+            "phases": "Faser",
+            "power_sensor": "Effektsensor",
+            "control_entity": "Styrentitet (används inte i skuggläge)",
+            "request_sensor": "Begäran från planerare (valfri)",
+            "max_kw": "Högsta effekt",
+            "min_kw": "Lägsta meningsfulla effekt",
+            "priority": "Prioritet (10 vinner)",
+            "default_class": "Klass när ingen planerare anger en",
+            "min_interval_s": "Minsta tid mellan höjningar"
+          }
+        },
+        "reconfigure": {
+          "title": "{name}",
+          "data": {
+            "phases": "Faser",
+            "power_sensor": "Effektsensor",
+            "control_entity": "Styrentitet (används inte i skuggläge)",
+            "request_sensor": "Begäran från planerare (valfri)",
+            "max_kw": "Högsta effekt",
+            "min_kw": "Lägsta meningsfulla effekt",
+            "priority": "Prioritet (10 vinner)",
+            "default_class": "Klass när ingen planerare anger en",
+            "min_interval_s": "Minsta tid mellan höjningar"
+          }
+        }
+      },
+      "error": {
+        "no_phase": "Välj minst en fas.",
+        "min_over_max": "Lägsta effekt kan inte vara högre än högsta."
+      },
+      "abort": {
+        "reconfigure_successful": "Enheten är uppdaterad."
+      }
+    }
+  },
+  "selector": {
+    "kind": {
+      "options": {
+        "battery": "Batteri",
+        "charger": "Laddbox",
+        "heater": "Element (på/av)",
+        "heat_pump": "Värmepump",
+        "relay": "Relälast (på/av)"
+      }
+    },
+    "klass": {
+      "options": {
+        "maste": "Måste",
+        "planerad": "Planerad",
+        "komfort": "Komfort",
+        "overskott": "Överskott"
+      }
+    }
+  }
+}
