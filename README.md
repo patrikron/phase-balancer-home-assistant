@@ -1,0 +1,59 @@
+# Fasbalanserare för Home Assistant
+
+En custom integration som håller varje fas under huvudsäkringen och delar ut den ström som finns kvar till husets styrbara laster efter prioritet: laddbox, batteri, element, värmepump och relälaster.
+
+> **Version 0.1 är bara skuggläge.** Balanseraren räknar och visar vad den skulle ha gjort, men skriver ingenting till någon enhet.
+
+## Så fungerar det
+
+Balanseraren läser strömmen per fas (till exempel från Tibber Pulse) några gånger i minuten och räknar ut hur mycket som finns kvar under säkringen. Varje styrbar enhet läggs till med sina faser, sin effekt och en prioritet. Det enheten drar just nu räknas tillbaka, så att den inte trängs undan av sin egen last.
+
+Utrymmet delas ut i ordning:
+
+1. **Klass:** måste, planerad, komfort, överskott. En planerare kan ange klassen i sin begäran, annars gäller enhetens standardklass.
+2. **Prioritet 1–10** inom klassen (10 vinner).
+3. En enhet tar bara utrymme på sina egna faser. Ett element på L1 påverkas alltså inte av att L2 är full.
+4. Element och relälaster är antingen på eller av. En laddbox får 0 hellre än mindre än sin lägsta effekt.
+
+Gränsen sänks direkt när en fas går över själva säkringen, och efter en stund (standard 45 s) när den bara ligger över målet (säkring minus marginal). Den höjs igen först när utrymmet har funnits en stund (standard 180 s). Är fasmätningen äldre än 60 s går balanseraren till `failsafe`.
+
+## Installation
+
+Kopiera `custom_components/phase_balancer` till `/config/custom_components/`, starta om Home Assistant och lägg till **Fasbalanserare** under Inställningar → Enheter och tjänster. Kräver Home Assistant 2025.5 eller senare (underposter).
+
+1. Fyll i säkring, marginal och de tre fassensorerna.
+2. Lägg till varje styrbar enhet med **Lägg till enhet** på integrationens sida: typ, faser, effektsensor, högsta och lägsta effekt, prioritet och klass.
+
+Kortet `custom:phase-balancer-card` laddas automatiskt och visar en stapel per fas: okontrollerad last (grå), varje enhet i sin färg och det som är kvar (streckat), med målet och säkringen som linjer.
+
+## Entiteter
+
+| Entitet | Innehåll |
+|---|---|
+| `sensor.fasbalanserare_kvar_l1` / `_l2` / `_l3` | Ampere kvar per fas efter all tilldelning |
+| `sensor.fasbalanserare_kvar_effekt` | kW som ryms för en symmetrisk trefaslast (fullaste fasen avgör) |
+| `sensor.fasbalanserare_status` | `ok`, `begransar`, `failsafe` eller `startar`; attribut med faser, enheter och dagens statistik |
+| `sensor.<enhet>_tilldelad` | Gränsen för enheten i kW (det som skulle skrivas i styrläget) |
+| `binary_sensor.<enhet>_begransad` | På när enheten får mindre än den bad om |
+
+## Begäran från en planerare
+
+En planerare (till exempel en batteri- eller billaddningsplanerare) publicerar en sensor per last och väljs som **Begäran från planerare** på enheten:
+
+- Tillstånd: önskad effekt i kW (eller W).
+- Attribut: `min_kw` (lägsta meningsfulla effekt), `klass` (`maste`, `planerad`, `komfort`, `overskott`), `giltig_till` (ISO-tid, därefter räknas begäran som 0) och `skal` (visas i attributen).
+
+Utan begäran-sensor räknas det enheten drar just nu som dess önskan (ett element på/av för sin fulla effekt).
+
+## Kända begränsningar i 0.1
+
+- Ingen styrning. `control_entity` sparas men används inte.
+- Fasströmmen tolkas som belopp. Vid export (solceller) räknas strömmen alltså som last, vilket är på den säkra sidan men begränsar mer än nödvändigt.
+- Bara en källa för fasmätningen.
+
+## Utveckling
+
+```bash
+pip install pytest-homeassistant-custom-component==0.13.316   # HA 2026.2
+python -m pytest -q tests
+```
