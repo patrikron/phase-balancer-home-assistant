@@ -183,7 +183,7 @@ class Balancer:
             d.cls = (req.cls if req and req.cls else spec.default_class)
             d.reason = req.reason if req else ""
             d.allocated_kw = alloc.get(spec.id, 0.0)
-            target = d.allocated_kw if spec.id in alloc else spec.max_kw
+            target = self._ceiling(spec, alloc)
             old = d.limit_kw
             if target + EPS < d.limit_kw:
                 d.free_since = None
@@ -206,6 +206,21 @@ class Balancer:
                     d.day["sankningar"] += 1
                 changed = True
         return changed
+
+    def _ceiling(self, spec: DeviceSpec, alloc: dict[str, float]) -> float:
+        """How much the device may draw: its share plus the room still left on its phases.
+
+        The share alone follows what the device draws right now, so a heat pump that
+        rises from 0.98 to 1.0 kW would count as limited although the phase is empty.
+        """
+        if spec.id not in alloc:
+            return spec.max_kw
+        give = alloc[spec.id]
+        if give <= EPS:
+            return 0.0
+        n = len(spec.phases)
+        ceiling = give + max(0.0, a_to_kw(min(self.left_a[p] for p in spec.phases), n))
+        return min(ceiling, spec.max_kw) if spec.max_kw > 0 else ceiling
 
     def device_info(self, device_id: str) -> dict[str, Any]:
         d = self.devices[device_id]
