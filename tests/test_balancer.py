@@ -86,6 +86,17 @@ def test_device_without_request_is_not_limited():
     assert not b.limiting
 
 
+def test_device_following_its_own_draw_is_not_limited_when_there_is_room():
+    # A heat pump without a planner asks for what it draws; a small rise must not count as limited
+    hp = DeviceSpec("hp", "Luftvärmepump", (L2,), 2.4)
+    b = Balancer(16, 1, [hp], hold_s=45, recover_s=180)
+    b.update(T0, [2.5, 5.0, 1.2], {"hp": 0.98}, {"hp": Request(0.98)})
+    b.update(T0 + timedelta(seconds=60), [2.5, 5.0, 1.2], {"hp": 0.6}, {"hp": Request(0.6)})
+    b.update(T0 + timedelta(seconds=65), [2.5, 5.2, 1.2], {"hp": 1.0}, {"hp": Request(1.0)})
+    assert b.devices["hp"].limit_kw == 2.4
+    assert not b.limiting
+
+
 def test_statistics_book_minutes_over_target_and_lost_energy():
     car = DeviceSpec("car", "Bil", (L1, L2, L3), 11.0)
     b = Balancer(16, 1, [car], hold_s=0)
