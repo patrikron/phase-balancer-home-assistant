@@ -5,7 +5,7 @@ from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed, async_mock_service
 
 from custom_components.phase_balancer.const import DOMAIN
 
@@ -131,3 +131,70 @@ async def test_config_flow_and_device_subentry(hass: HomeAssistant):
         "priority": 3, "default_class": "planerad", "min_interval_s": 30})
     assert result["reason"] == "reconfigure_successful"
     assert entry.subentries[sub.subentry_id].data["priority"] == 3
+
+
+def _charger(control="number.goe_amp"):
+    return ConfigSubentryData(
+        data={"kind": "charger", "phases": ["L1", "L2", "L3"], "power_sensor": "sensor.goe_effekt",
+              "control_entity": control, "max_kw": 11.0, "min_kw": 4.1, "priority": 7,
+              "default_class": "planerad", "min_interval_s": 30},
+        subentry_type="device", title="Laddbox", unique_id=None)
+
+
+async def _setup(hass, subs):
+    entry = _entry(subs)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_shadow_mode_never_writes(hass: HomeAssistant):
+    calls = async_mock_service(hass, "number", "set_value")
+    hass.states.async_set("number.goe_amp", "16", {"min": 6, "max": 16})
+    hass.states.async_set("sensor.goe_effekt", "11000", W)
+    _phases(hass, 16, 17, 16)
+    await _setup(hass, [_charger()])
+    assert hass.states.get("switch.laddbox_styrning").state == "off"
+    assert hass.states.get("binary_sensor.laddbox_begransad").state == "on"
+    assert calls == []
+
+
+async def test_charger_current_is_lowered_and_given_back(hass: HomeAssistant, freezer):
+    calls = async_mock_service(hass, "number", "set_value")
+    hass.states.async_set("number.goe_amp", "16", {"min": 6, "max": 16})
+    hass.states.async_set("sensor.goe_effekt", str(16 * 230 * 3), W)
+    _phases(hass, 16, 20, 16)             # L2: 4 A of house load over the car's 16 A
+    await _setup(hass, [_charger()])
+    await hass.services.async_call("switch", "turn_on", {"entity_id": "switch.laddbox_styrning"}, blocking=True)
+    await hass.async_block_till_done()
+    assert calls and calls[-1].data == {"entity_id": "number.goe_amp", "value": 11.0}   # 15 A target − 4 A
+    hass.states.async_set("number.goe_amp", "11", {"min": 6, "max": 16})
+    hass.states.async_set("sensor.goe_effekt", str(11 * 230 * 3), W)
+    for _ in range(50):                   # the house load is gone: up after recover_s 180 + min_interval 30
+        freezer.tick(timedelta(seconds=5))
+        hass.states.async_set("number.goe_amp", str(calls[-1].data["value"]), {"min": 6, "max": 16})
+        _phases(hass, 11, 11, 11)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    assert calls[-1].data == {"entity_id": "number.goe_amp", "value": 15.0}   # the 15 A target, not the 16 A fuse
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.laddbox_styrning"}, blocking=True)
+    await hass.async_block_till_done()
+    assert calls[-1].data == {"entity_id": "number.goe_amp", "value": 16.0}   # given back
+
+
+async def test_thermostat_is_set_back_and_restored_when_control_turns_off(hass: HomeAssistant):
+    calls = async_mock_service(hass, "climate", "set_temperature")
+    hass.states.async_set("climate.toa", "heat", {"temperature": 21, "target_temp_step": 0.5, "min_temp": 5})
+    hass.states.async_set("sensor.el_l2", "1000", W)
+    sub = _element("Element Lilla Toa", "L2", "sensor.el_l2")
+    sub["data"] = dict(sub["data"]) | {"control_entity": "climate.toa"}
+    _phases(hass, 6, 16.5, 4)
+    await _setup(hass, [sub])
+    await hass.services.async_call("switch", "turn_on", {"entity_id": "switch.element_lilla_toa_styrning"}, blocking=True)
+    await hass.async_block_till_done()
+    assert calls[-1].data == {"entity_id": "climate.toa", "temperature": 18.0}
+    hass.states.async_set("climate.toa", "heat", {"temperature": 18, "target_temp_step": 0.5, "min_temp": 5})
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.element_lilla_toa_styrning"}, blocking=True)
+    await hass.async_block_till_done()
+    assert calls[-1].data == {"entity_id": "climate.toa", "temperature": 21.0}

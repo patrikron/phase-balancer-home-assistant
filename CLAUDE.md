@@ -4,15 +4,17 @@ Läs hela filen innan du ändrar något. Skriv bara teknisk information om koden
 
 ## Komponenten
 
-`phase_balancer` ("Fasbalanserare"), version **0.1.1**. Håller varje fas under huvudsäkringen och delar ut kvarvarande ström till styrbara enheter efter klass och prioritet. Reglerar i sekunder, till skillnad från planerare (t.ex. `battery_planner`) som planerar per timme mot elpriset. De pratar via entiteter: planeraren publicerar en begäran-sensor, balanseraren publicerar kvar per fas och tilldelning per enhet.
+`phase_balancer` ("Fasbalanserare"), version **0.2.0**. Håller varje fas under huvudsäkringen och delar ut kvarvarande ström till styrbara enheter efter klass och prioritet. Reglerar i sekunder, till skillnad från planerare (t.ex. `battery_planner`) som planerar per timme mot elpriset. De pratar via entiteter: planeraren publicerar en begäran-sensor, balanseraren publicerar kvar per fas och tilldelning per enhet.
 
-- **Skuggläge:** 0.1 skriver aldrig till någon enhet. Styrning ska bli ett eget val per enhet, av som standard.
+- **Skuggläge som standard:** inget skrivs till en enhet förrän dess `switch.<enhet>_styrning` är på (0.2). Batteriet styrs aldrig härifrån.
 
 | Fil | Innehåll |
 |---|---|
 | `balancer.py` | Ren Python. `free_per_phase()` (säkring − marginal − okontrollerad last; enheternas egen ström räknas tillbaka), `allocate()` (klass, sedan prioritet 10→1, bara egna faser, 0 under min), `Balancer` (gräns per enhet: ner direkt över säkringen, efter `hold_s` över målet, upp efter `recover_s` och `min_interval_s`; dagsstatistik). |
 | `hub.py` | Läser fassensorer (`last_reported` för färskhet), effektsensorer och begäran-sensorer; kör var 5:e s och vid ändring; `failsafe` när mätningen är äldre än `stale_s`. |
 | `config_flow.py` | Huvudpost (säkring, marginal, L1–L3, tider) + options flow. Underposter av typen `device` (namn, typ, faser, effektsensor, styrentitet, begäran-sensor, max/min kW, prioritet, klass, minsta tid). |
+| `control.py` | Ren beslutslogik per styrentitet (`Actuator.step()`/`release()`): number = ampere ur gränsen (tak = sparat värde, golv = entitetens `min`), climate = börvärde − `setback_c`, switch = av vid gräns 0. Går in vid `limited`, släpper när gränsen är tillbaka på `max_kw`. Andras ändringar blir nytt sparat värde efter `SETTLE_S`. Sparat/skrivet värde i `Store`. |
+| `switch.py` | `Styrning` per enhet med styrbar entitet (RestoreEntity, av som standard). |
 | `sensor.py`, `binary_sensor.py` | `kvar_l1..3`, `kvar_effekt`, `status` på huvudenheten; `tilldelad` och `begransad` per underpost (`config_subentry_id`). |
 | `www/phase-balancer-card.js` | `custom:phase-balancer-card`, staplar per fas från statusattributen. |
 
@@ -21,7 +23,8 @@ Läs hela filen innan du ändrar något. Skriv bara teknisk information om koden
 - Klasser i ordning: `maste`, `planerad`, `komfort`, `overskott`.
 - Element och relälaster är på/av (`ON_OFF_KINDS`); laddbox har minsta effekt (6 A × faser).
 - Utan begäran-sensor = enhetens nuvarande drag är dess önskan.
-- Planerat: styrläge per enhet (laddbox först, sedan element och värmepump, sedan batteri), reservkälla för fasmätning (t.ex. växelriktarens effekt per fas via Modbus), riktning (export) i fasmätningen.
+- Hubben släpper (återställer) alla enheter vid failsafe, när brytaren slås av och vid unload.
+- Planerat: reservkälla för fasmätning (t.ex. växelriktarens effekt per fas via Modbus), riktning (export) i fasmätningen.
 
 ## Utveckling och test
 

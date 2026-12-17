@@ -63,13 +63,14 @@
           "data": {
             "phases": "Phases",
             "power_sensor": "Power sensor",
-            "control_entity": "Control entity (not used in shadow mode)",
+            "control_entity": "Control entity (used when control is on)",
             "request_sensor": "Request from a planner (optional)",
             "max_kw": "Maximum power",
             "min_kw": "Least useful power",
             "priority": "Priority (10 wins)",
             "default_class": "Class when no planner names one",
-            "min_interval_s": "Least time between raises"
+            "min_interval_s": "Least time between raises",
+            "setback_c": "Lower the thermostat by (when limited)"
           }
         },
         "reconfigure": {
@@ -77,13 +78,14 @@
           "data": {
             "phases": "Phases",
             "power_sensor": "Power sensor",
-            "control_entity": "Control entity (not used in shadow mode)",
+            "control_entity": "Control entity (used when control is on)",
             "request_sensor": "Request from a planner (optional)",
             "max_kw": "Maximum power",
             "min_kw": "Least useful power",
             "priority": "Priority (10 wins)",
             "default_class": "Class when no planner names one",
-            "min_interval_s": "Least time between raises"
+            "min_interval_s": "Least time between raises",
+            "setback_c": "Lower the thermostat by (when limited)"
           }
         }
       },
@@ -112,6 +114,13 @@
         "planerad": "Planned",
         "komfort": "Comfort",
         "overskott": "Surplus"
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "styrning": {
+        "name": "Control"
       }
     }
   }

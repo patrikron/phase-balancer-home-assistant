@@ -1,6 +1,7 @@
 """Connects the balancer to Home Assistant: reads phase currents, device power and requests.
 
-Shadow mode only: the hub computes and publishes limits, it never writes to any device.
+By default (shadow mode) the hub only computes and publishes limits. A device is controlled only
+when its own "Styrning" switch is on; then `control.Actuator` decides what to write.
 """
 
 from __future__ import annotations
@@ -14,13 +15,16 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfPower
 from homeassistant.core import Event, HomeAssistant, State, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .balancer import Balancer, DeviceSpec, Request
+from .control import CONTROL_DOMAINS, Actuator, Call
 from .const import (
-    CONF_CLASS, CONF_FUSE_A, CONF_HOLD_S, CONF_KIND, CONF_MARGIN_A, CONF_MAX_KW, CONF_MIN_INTERVAL_S,
+    CONF_CLASS, CONF_CONTROL_ENTITY, CONF_FUSE_A, CONF_HOLD_S, CONF_KIND, CONF_MARGIN_A, CONF_MAX_KW, CONF_MIN_INTERVAL_S,
     CONF_MIN_KW, CONF_PHASE_L1, CONF_PHASE_L2, CONF_PHASE_L3, CONF_PHASES, CONF_POWER_SENSOR,
-    CONF_PRIORITY, CONF_RECOVER_S, CONF_REQUEST_SENSOR, CONF_STALE_S, DEFAULTS, DOMAIN, ON_OFF_KINDS,
+    CONF_PRIORITY, CONF_RECOVER_S, CONF_REQUEST_SENSOR, CONF_SETBACK_C, CONF_STALE_S, DEFAULT_SETBACK_C,
+    DEFAULTS, DOMAIN, KIND_BATTERY, ON_OFF_KINDS,
     PHASE_NAMES, SUBENTRY_DEVICE, UPDATE_INTERVAL_S,
 )
 
@@ -91,6 +95,17 @@ class PhaseBalancerHub:
         self.measurement_age_s: float | None = None
         self.draws: dict[str, float] = {}
         self._unsubs: list = []
+        # Control: one actuator per device with a usable control entity (never the battery,
+        # whose own planner already guards the fuse); each is off until its switch is turned on
+        self.actuators: dict[str, Actuator] = {}
+        for spec in self.specs:
+            d = self.devices[spec.id]
+            ent = d.get(CONF_CONTROL_ENTITY) or ""
+            if ent.split(".", 1)[0] in CONTROL_DOMAINS and d.get(CONF_KIND) != KIND_BATTERY:
+                self.actuators[spec.id] = Actuator(spec, ent, float(d.get(CONF_SETBACK_C, DEFAULT_SETBACK_C)))
+        self.control_on: dict[str, bool] = {sid: False for sid in self.actuators}
+        self._store: Store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.control")
+        self._stored: dict[str, Any] = {}
 
     @property
     def signal(self) -> str:
@@ -112,6 +127,13 @@ class PhaseBalancerHub:
         )
 
     # ---------- lifecycle ----------
+    async def async_load(self) -> None:
+        """Values saved before a restart, so a device we held can still be given back."""
+        data = await self._store.async_load() or {}
+        for sid, act in self.actuators.items():
+            act.load(data.get(sid))
+        self._stored = {sid: a.dump() for sid, a in self.actuators.items()}
+
     @callback
     def async_start(self) -> None:
         watched = [e for e in self.phase_ids if e]
@@ -126,6 +148,50 @@ class PhaseBalancerHub:
     def async_stop(self) -> None:
         while self._unsubs:
             self._unsubs.pop()()
+        now = dt_util.utcnow()
+        for sid, act in self.actuators.items():
+            act.last_write = None
+            self._run(act.release(self.hass.states.get(act.entity_id), now))
+        self._save()
+
+    @callback
+    def set_control(self, sid: str, on: bool) -> None:
+        """The device's switch: on lets the hub write to it, off gives it back at once."""
+        if sid not in self.actuators:
+            return
+        self.control_on[sid] = on
+        if not on:
+            act = self.actuators[sid]
+            act.last_write = None
+            self._run(act.release(self.hass.states.get(act.entity_id), dt_util.utcnow()))
+            self._save()
+        self.async_update()
+
+    @property
+    def controlling(self) -> bool:
+        return any(self.control_on.values())
+
+    def _run(self, call: Call | None) -> None:
+        if call is None:
+            return
+        _LOGGER.info("%s: %s.%s %s (%s)", self.entry.title, call.domain, call.service, call.data, call.reason)
+        self.hass.async_create_task(
+            self.hass.services.async_call(call.domain, call.service, call.data, blocking=False))
+
+    def _save(self) -> None:
+        data = {sid: a.dump() for sid, a in self.actuators.items()}
+        if data != self._stored:
+            self._stored = data
+            self._store.async_delay_save(lambda: data, 1)
+
+    def _control(self, now: datetime, failsafe: bool) -> None:
+        for sid, act in self.actuators.items():
+            state = self.hass.states.get(act.entity_id)
+            if failsafe or not self.control_on.get(sid):
+                self._run(act.release(state, now))
+            else:
+                self._run(act.step(state, self.balancer.devices[sid], now))
+        self._save()
 
     @callback
     def _on_change(self, _event: Event) -> None:
@@ -175,14 +241,16 @@ class PhaseBalancerHub:
             if self.status != STATUS_FAILSAFE:
                 _LOGGER.warning("Fasmätningen saknas eller är för gammal (%s s); failsafe", self.measurement_age_s)
             self.status = STATUS_FAILSAFE
+            self._control(now, failsafe=True)
         else:
             self.balancer.update(now, currents, self.draws, self._requests(now))
             self.status = STATUS_LIMITING if self.balancer.limiting else STATUS_OK
+            self._control(now, failsafe=False)
         async_dispatcher_send(self.hass, self.signal)
 
     def info(self) -> dict[str, Any]:
         return {
-            "lage": "skugga",
+            "lage": "styr" if self.controlling else "skugga",
             "matningens_alder_s": None if self.measurement_age_s is None else round(self.measurement_age_s, 1),
             "sakring_a": self.balancer.fuse_a,
             **self.balancer.info(),
@@ -194,6 +262,8 @@ class PhaseBalancerHub:
                     "tilldelad_kw": round(self.balancer.devices[spec.id].limit_kw, 2),
                     "begart_kw": round(self.balancer.devices[spec.id].requested_kw, 2),
                     "begransad": self.balancer.devices[spec.id].limited,
+                    "styrs": self.control_on.get(spec.id, False),
+                    "styrning": self.actuators[spec.id].note if spec.id in self.actuators else "",
                 }
                 for spec in self.specs
             ],

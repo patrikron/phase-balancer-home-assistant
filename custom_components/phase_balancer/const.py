@@ -1,7 +1,7 @@
 """Constants for Fasbalanserare."""
 
 DOMAIN = "phase_balancer"
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 
 CONF_FUSE_A = "fuse_a"
 CONF_MARGIN_A = "margin_a"
@@ -32,6 +32,8 @@ CONF_MIN_KW = "min_kw"
 CONF_PRIORITY = "priority"
 CONF_CLASS = "default_class"
 CONF_MIN_INTERVAL_S = "min_interval_s"
+CONF_SETBACK_C = "setback_c"
+DEFAULT_SETBACK_C = 3.0
 
 KIND_BATTERY = "battery"
 KIND_CHARGER = "charger"
