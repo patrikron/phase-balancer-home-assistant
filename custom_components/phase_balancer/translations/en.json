@@ -70,7 +70,8 @@
             "priority": "Priority (10 wins)",
             "default_class": "Class when no planner names one",
             "min_interval_s": "Least time between raises",
-            "setback_c": "Lower the thermostat by (when limited)"
+            "setback_c": "Lower the thermostat by (when limited)",
+            "min_on_s": "Minimum on time after restore"
           }
         },
         "reconfigure": {
@@ -85,7 +86,8 @@
             "priority": "Priority (10 wins)",
             "default_class": "Class when no planner names one",
             "min_interval_s": "Least time between raises",
-            "setback_c": "Lower the thermostat by (when limited)"
+            "setback_c": "Lower the thermostat by (when limited)",
+            "min_on_s": "Minimum on time after restore"
           }
         }
       },

@@ -1,5 +1,5 @@
 // Fasbalanserare – kort med en stapel per fas: okontrollerad last, styrda enheter och det som är kvar.
-const CARD_VERSION = "0.2.0";
+const CARD_VERSION = "0.2.1";
 
 const STATUS_TEXT = { ok: "OK", begransar: "Begränsar", failsafe: "Failsafe", startar: "Startar" };
 const COLORS = ["#4c9be8", "#e8a33c", "#7cc47c", "#c77cd6", "#e86d6d", "#4cc7c7", "#b5a642", "#8a8ae0"];
