@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from .const import DOMAIN, VERSION
 from .hub import PhaseBalancerHub
 
-PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
+PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.SWITCH]
 CARD_URL = "/phase_balancer/phase-balancer-card.js"
 
 
@@ -31,6 +31,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if getattr(hass, "http", None) is not None and "frontend" in hass.config.components:
         await _async_register_card(hass)
     hub = PhaseBalancerHub(hass, entry)
+    await hub.async_load()
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = hub
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     hub.async_start()

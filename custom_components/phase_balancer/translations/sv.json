@@ -63,13 +63,14 @@
           "data": {
             "phases": "Faser",
             "power_sensor": "Effektsensor",
-            "control_entity": "Styrentitet (används inte i skuggläge)",
+            "control_entity": "Styrentitet (används när styrning är på)",
             "request_sensor": "Begäran från planerare (valfri)",
             "max_kw": "Högsta effekt",
             "min_kw": "Lägsta meningsfulla effekt",
             "priority": "Prioritet (10 vinner)",
             "default_class": "Klass när ingen planerare anger en",
-            "min_interval_s": "Minsta tid mellan höjningar"
+            "min_interval_s": "Minsta tid mellan höjningar",
+            "setback_c": "Sänk termostaten med (vid begränsning)"
           }
         },
         "reconfigure": {
@@ -77,13 +78,14 @@
           "data": {
             "phases": "Faser",
             "power_sensor": "Effektsensor",
-            "control_entity": "Styrentitet (används inte i skuggläge)",
+            "control_entity": "Styrentitet (används när styrning är på)",
             "request_sensor": "Begäran från planerare (valfri)",
             "max_kw": "Högsta effekt",
             "min_kw": "Lägsta meningsfulla effekt",
             "priority": "Prioritet (10 vinner)",
             "default_class": "Klass när ingen planerare anger en",
-            "min_interval_s": "Minsta tid mellan höjningar"
+            "min_interval_s": "Minsta tid mellan höjningar",
+            "setback_c": "Sänk termostaten med (vid begränsning)"
           }
         }
       },
@@ -112,6 +114,13 @@
         "planerad": "Planerad",
         "komfort": "Komfort",
         "overskott": "Överskott"
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "styrning": {
+        "name": "Styrning"
       }
     }
   }

@@ -2,7 +2,7 @@
 
 En custom integration som håller varje fas under huvudsäkringen och delar ut den ström som finns kvar till husets styrbara laster efter prioritet: laddbox, batteri, element, värmepump och relälaster.
 
-> **Version 0.1 är bara skuggläge.** Balanseraren räknar och visar vad den skulle ha gjort, men skriver ingenting till någon enhet.
+> **Skuggläge som standard.** Balanseraren räknar och visar vad den skulle ha gjort. Från 0.2 kan styrning slås på per enhet med enhetens brytare **Styrning**; är den av skrivs ingenting till enheten.
 
 ## Så fungerar det
 
@@ -35,6 +35,23 @@ Kortet `custom:phase-balancer-card` laddas automatiskt och visar en stapel per f
 | `sensor.fasbalanserare_status` | `ok`, `begransar`, `failsafe` eller `startar`; attribut med faser, enheter och dagens statistik |
 | `sensor.<enhet>_tilldelad` | Gränsen för enheten i kW (det som skulle skrivas i styrläget) |
 | `binary_sensor.<enhet>_begransad` | På när enheten får mindre än den bad om |
+| `switch.<enhet>_styrning` | Styrning på/av för enheten (av = skuggläge); attribut `atgard` och `aterstalls_till` |
+
+## Styrning (0.2)
+
+Varje enhet med en styrentitet får en brytare `switch.<enhet>_styrning`, av som standard. När den är på skriver balanseraren till styrentiteten:
+
+| Styrentitet | Vid begränsning | När gränsen släpper |
+|---|---|---|
+| `number` (t.ex. laddboxens ström i A) | Sätts till de ampere gränsen tillåter, aldrig över värdet den hade när styrningen började och aldrig under entitetens `min` | Tillbaka till det sparade värdet |
+| `climate` (element, värmepump) | Börvärdet sänks med **Sänk termostaten med** (standard 3 °C) | Tillbaka till det sparade börvärdet |
+| `switch` | Stängs av när gränsen är 0 | Slås på igen, bara om balanseraren stängde av den |
+
+- Ett värde som någon annan (du eller en automation) ändrar medan balanseraren håller enheten blir det nya värdet att återgå till. För termostater läggs sänkningen på det nya värdet.
+- Balanseraren skriver högst var 10:e sekund till samma entitet och väntar upp till 60 s på att enheten ska visa det skrivna värdet.
+- Stängs brytaren av, går mätningen till `failsafe` eller laddas integrationen om, återställs enheten direkt. Sparade värden överlever en omstart.
+- Batteriet styrs aldrig av balanseraren (en batteriplanerare har eget säkringsskydd).
+- En laddbox kan inte stängas av med strömmen: lägsta värdet är entitetens `min` (6 A för de flesta).
 
 ## Begäran från en planerare
 
@@ -45,9 +62,9 @@ En planerare (till exempel en batteri- eller billaddningsplanerare) publicerar e
 
 Utan begäran-sensor räknas det enheten drar just nu som dess önskan (ett element på/av för sin fulla effekt).
 
-## Kända begränsningar i 0.1
+## Kända begränsningar
 
-- Ingen styrning. `control_entity` sparas men används inte.
+- `select`-entiteter och batteriet styrs inte.
 - Fasströmmen tolkas som belopp. Vid export (solceller) räknas strömmen alltså som last, vilket är på den säkra sidan men begränsar mer än nödvändigt.
 - Bara en källa för fasmätningen.
 
