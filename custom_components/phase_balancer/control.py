@@ -9,6 +9,8 @@ returns the service call to make, or None. The hub makes the call.
   back when the limit is lifted.
 - switch: off while the limit is 0, on again afterwards (only if we turned it off).
 
+After a device is given back it is left alone for `min_on_s`, unless a phase is over the fuse itself.
+
 A value the user (or an automation) changes while we hold the device is respected: it becomes the
 new value to return to, and for climate the setback is applied to it.
 """
@@ -52,11 +54,13 @@ def _held(spec: DeviceSpec, d: DeviceState, engaged: bool) -> bool:
 
 
 class Actuator:
-    def __init__(self, spec: DeviceSpec, entity_id: str, setback_c: float = 3.0) -> None:
+    def __init__(self, spec: DeviceSpec, entity_id: str, setback_c: float = 3.0, min_on_s: float = 0.0) -> None:
         self.spec = spec
         self.entity_id = entity_id
         self.domain = entity_id.split(".", 1)[0]
         self.setback_c = setback_c
+        self.min_on_s = min_on_s
+        self.released_at: datetime | None = None   # when we last gave the device back
         self.saved: float | str | None = None     # value to return to
         self.written: float | str | None = None   # what we wrote last
         self.last_write: datetime | None = None
@@ -104,7 +108,12 @@ class Actuator:
         return Call("switch", service, {"entity_id": self.entity_id}, reason)
 
     # ---------- the decision ----------
-    def step(self, state: State | None, d: DeviceState, now: datetime) -> Call | None:
+    def _resting(self, now: datetime, hard: bool) -> bool:
+        """Just given back: leave it alone for min_on_s, unless a phase is over the fuse itself."""
+        return (not hard and self.released_at is not None
+                and (now - self.released_at).total_seconds() < self.min_on_s)
+
+    def step(self, state: State | None, d: DeviceState, now: datetime, hard: bool = False) -> Call | None:
         if self.domain not in CONTROL_DOMAINS:
             return None
         current = self._current(state)
@@ -113,6 +122,9 @@ class Actuator:
         if not _held(self.spec, d, self.engaged):
             return self.release(state, now)
         if not self._can_write(now):
+            return None
+        if not self.engaged and self._resting(now, hard):
+            self.note = "väntar (minsta tid på)"
             return None
 
         if self.saved is None:
@@ -157,6 +169,7 @@ class Actuator:
             return None
         saved, written = self.saved, self.written
         self.saved = self.written = None
+        self.released_at = now
         if current != written or current == saved:
             self.note = ""
             return None

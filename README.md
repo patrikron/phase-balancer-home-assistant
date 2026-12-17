@@ -48,6 +48,7 @@ Varje enhet med en styrentitet får en brytare `switch.<enhet>_styrning`, av som
 | `switch` | Stängs av när gränsen är 0 | Slås på igen, bara om balanseraren stängde av den |
 
 - Ett värde som någon annan (du eller en automation) ändrar medan balanseraren håller enheten blir det nya värdet att återgå till. För termostater läggs sänkningen på det nya värdet.
+- **Minsta tid på efter återställning** (standard 5 min för element, 10 min för värmepump och relälaster, 0 för laddbox): så länge rör balanseraren inte enheten igen, om inte en fas går över själva säkringen.
 - Balanseraren skriver högst var 10:e sekund till samma entitet och väntar upp till 60 s på att enheten ska visa det skrivna värdet.
 - Stängs brytaren av, går mätningen till `failsafe` eller laddas integrationen om, återställs enheten direkt. Sparade värden överlever en omstart.
 - Batteriet styrs aldrig av balanseraren (en batteriplanerare har eget säkringsskydd).

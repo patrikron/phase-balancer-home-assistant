@@ -23,8 +23,8 @@ from .control import CONTROL_DOMAINS, Actuator, Call
 from .const import (
     CONF_CLASS, CONF_CONTROL_ENTITY, CONF_FUSE_A, CONF_HOLD_S, CONF_KIND, CONF_MARGIN_A, CONF_MAX_KW, CONF_MIN_INTERVAL_S,
     CONF_MIN_KW, CONF_PHASE_L1, CONF_PHASE_L2, CONF_PHASE_L3, CONF_PHASES, CONF_POWER_SENSOR,
-    CONF_PRIORITY, CONF_RECOVER_S, CONF_REQUEST_SENSOR, CONF_SETBACK_C, CONF_STALE_S, DEFAULT_SETBACK_C,
-    DEFAULTS, DOMAIN, KIND_BATTERY, ON_OFF_KINDS,
+    CONF_PRIORITY, CONF_RECOVER_S, CONF_REQUEST_SENSOR, CONF_SETBACK_C, CONF_MIN_ON_S, CONF_STALE_S, DEFAULT_SETBACK_C,
+    DEFAULTS, DOMAIN, KIND_BATTERY, KIND_DEFAULTS, ON_OFF_KINDS,
     PHASE_NAMES, SUBENTRY_DEVICE, UPDATE_INTERVAL_S,
 )
 
@@ -102,7 +102,8 @@ class PhaseBalancerHub:
             d = self.devices[spec.id]
             ent = d.get(CONF_CONTROL_ENTITY) or ""
             if ent.split(".", 1)[0] in CONTROL_DOMAINS and d.get(CONF_KIND) != KIND_BATTERY:
-                self.actuators[spec.id] = Actuator(spec, ent, float(d.get(CONF_SETBACK_C, DEFAULT_SETBACK_C)))
+                self.actuators[spec.id] = Actuator(spec, ent, float(d.get(CONF_SETBACK_C, DEFAULT_SETBACK_C)),
+                                                   float(d.get(CONF_MIN_ON_S, KIND_DEFAULTS.get(d.get(CONF_KIND), {}).get(CONF_MIN_ON_S, 0)) or 0))
         self.control_on: dict[str, bool] = {sid: False for sid in self.actuators}
         self._store: Store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.control")
         self._stored: dict[str, Any] = {}
@@ -185,12 +186,13 @@ class PhaseBalancerHub:
             self._store.async_delay_save(lambda: data, 1)
 
     def _control(self, now: datetime, failsafe: bool) -> None:
+        hard = bool(self.balancer.currents) and max(self.balancer.currents) > self.balancer.fuse_a
         for sid, act in self.actuators.items():
             state = self.hass.states.get(act.entity_id)
             if failsafe or not self.control_on.get(sid):
                 self._run(act.release(state, now))
             else:
-                self._run(act.step(state, self.balancer.devices[sid], now))
+                self._run(act.step(state, self.balancer.devices[sid], now, hard))
         self._save()
 
     @callback
