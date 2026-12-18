@@ -15,7 +15,7 @@ from .balancer import CLASSES
 from .const import (
     CONF_CLASS, CONF_CONTROL_ENTITY, CONF_FUSE_A, CONF_HOLD_S, CONF_KIND, CONF_MARGIN_A, CONF_MAX_KW,
     CONF_MIN_INTERVAL_S, CONF_MIN_KW, CONF_MIN_ON_S, CONF_PHASE_L1, CONF_PHASE_L2, CONF_PHASE_L3, CONF_PHASES,
-    CONF_POWER_SENSOR, CONF_PRIORITY, CONF_RECOVER_S, CONF_REQUEST_SENSOR, CONF_SETBACK_C, CONF_STALE_S,
+    CONF_POWER_SENSOR, CONF_PRIORITY, CONF_RECOVER_S, CONF_REQUEST_SENSOR, CONF_SETBACK_C, CONF_STALE_S, CONF_CLIMATE_OFF,
     DEFAULT_SETBACK_C, DEFAULTS, DOMAIN,
     KIND_DEFAULTS, KINDS, PHASE_NAMES, SUBENTRY_DEVICE,
 )
@@ -114,6 +114,7 @@ def device_schema(d: dict[str, Any]) -> vol.Schema:
         vol.Required(CONF_MIN_INTERVAL_S, default=d.get(CONF_MIN_INTERVAL_S, 60)): _num(0, 3600, 5, "s"),
         vol.Required(CONF_MIN_ON_S, default=d.get(CONF_MIN_ON_S, KIND_DEFAULTS.get(d.get(CONF_KIND), {}).get(CONF_MIN_ON_S, 0))): _num(0, 3600, 30, "s"),
         vol.Required(CONF_SETBACK_C, default=d.get(CONF_SETBACK_C, DEFAULT_SETBACK_C)): _num(0.5, 10, 0.5, "°C"),
+        vol.Required(CONF_CLIMATE_OFF, default=bool(d.get(CONF_CLIMATE_OFF, False))): selector.BooleanSelector(),
     })
 
 

@@ -44,7 +44,7 @@ Varje enhet med en styrentitet får en brytare `switch.<enhet>_styrning`, av som
 | Styrentitet | Vid begränsning | När gränsen släpper |
 |---|---|---|
 | `number` (t.ex. laddboxens ström i A) | Sätts till de ampere gränsen tillåter, aldrig över värdet den hade när styrningen började och aldrig under entitetens `min` | Tillbaka till det sparade värdet |
-| `climate` (element, värmepump) | Börvärdet sänks med **Sänk termostaten med** (standard 3 °C) | Tillbaka till det sparade börvärdet |
+| `climate` (element, värmepump) | Börvärdet sänks med **Sänk termostaten med** (standard 3 °C), eller termostaten stängs av (läge av) om **Stäng av termostaten i stället** är på | Tillbaka till det sparade börvärdet eller läget |
 | `switch` | Stängs av när gränsen är 0 | Slås på igen, bara om balanseraren stängde av den |
 
 - Ett värde som någon annan (du eller en automation) ändrar medan balanseraren håller enheten blir det nya värdet att återgå till. För termostater läggs sänkningen på det nya värdet.

@@ -198,3 +198,22 @@ async def test_thermostat_is_set_back_and_restored_when_control_turns_off(hass: 
     await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.element_lilla_toa_styrning"}, blocking=True)
     await hass.async_block_till_done()
     assert calls[-1].data == {"entity_id": "climate.toa", "temperature": 21.0}
+
+
+async def test_thermostat_is_switched_off_and_mode_restored(hass: HomeAssistant):
+    calls = async_mock_service(hass, "climate", "set_hvac_mode")
+    temps = async_mock_service(hass, "climate", "set_temperature")
+    hass.states.async_set("climate.toa", "heat", {"temperature": 21, "target_temp_step": 0.5, "min_temp": 5})
+    hass.states.async_set("sensor.el_l2", "1000", W)
+    sub = _element("Element Lilla Toa", "L2", "sensor.el_l2")
+    sub["data"] = dict(sub["data"]) | {"control_entity": "climate.toa", "climate_off": True}
+    _phases(hass, 6, 16.5, 4)
+    await _setup(hass, [sub])
+    await hass.services.async_call("switch", "turn_on", {"entity_id": "switch.element_lilla_toa_styrning"}, blocking=True)
+    await hass.async_block_till_done()
+    assert calls[-1].data == {"entity_id": "climate.toa", "hvac_mode": "off"}
+    assert not temps
+    hass.states.async_set("climate.toa", "off", {"temperature": 21, "target_temp_step": 0.5, "min_temp": 5})
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.element_lilla_toa_styrning"}, blocking=True)
+    await hass.async_block_till_done()
+    assert calls[-1].data == {"entity_id": "climate.toa", "hvac_mode": "heat"}

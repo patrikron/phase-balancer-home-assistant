@@ -6,7 +6,8 @@ returns the service call to make, or None. The hub makes the call.
 - number (e.g. a charger's current in A): set to the amps the limit allows, never above the
   value it had when control began; back to that value when the limit is lifted.
 - climate (element, heat pump): lower the set temperature by `setback_c` while limited, put it
-  back when the limit is lifted.
+  back when the limit is lifted. With `climate_off` the thermostat is switched off instead
+  (hvac_mode off) and its earlier mode is put back.
 - switch: off while the limit is 0, on again afterwards (only if we turned it off).
 
 After a device is given back it is left alone for `min_on_s`, unless a phase is over the fuse itself.
@@ -54,12 +55,15 @@ def _held(spec: DeviceSpec, d: DeviceState, engaged: bool) -> bool:
 
 
 class Actuator:
-    def __init__(self, spec: DeviceSpec, entity_id: str, setback_c: float = 3.0, min_on_s: float = 0.0) -> None:
+    def __init__(self, spec: DeviceSpec, entity_id: str, setback_c: float = 3.0, min_on_s: float = 0.0,
+                 climate_off: bool = False) -> None:
         self.spec = spec
         self.entity_id = entity_id
         self.domain = entity_id.split(".", 1)[0]
         self.setback_c = setback_c
         self.min_on_s = min_on_s
+        # climate: switch the thermostat off (hvac_mode) instead of lowering its temperature
+        self.hvac_off = climate_off and self.domain == "climate"
         self.released_at: datetime | None = None   # when we last gave the device back
         self.saved: float | str | None = None     # value to return to
         self.written: float | str | None = None   # what we wrote last
@@ -93,6 +97,8 @@ class Actuator:
             return None
         if self.domain == "number":
             return _num(state.state)
+        if self.domain == "climate" and self.hvac_off:
+            return state.state
         if self.domain == "climate":
             return _num(state.attributes.get("temperature"))
         if self.domain == "switch":
@@ -102,6 +108,8 @@ class Actuator:
     def _call(self, value: Any, reason: str) -> Call:
         if self.domain == "number":
             return Call("number", "set_value", {"entity_id": self.entity_id, "value": value}, reason)
+        if self.domain == "climate" and self.hvac_off:
+            return Call("climate", "set_hvac_mode", {"entity_id": self.entity_id, "hvac_mode": value}, reason)
         if self.domain == "climate":
             return Call("climate", "set_temperature", {"entity_id": self.entity_id, "temperature": value}, reason)
         service = "turn_on" if value == STATE_ON else "turn_off"
@@ -142,6 +150,11 @@ class Actuator:
             if abs(target - float(current)) < 0.5:
                 return None
             return self._done(self._call(target, f"sänker till {target:g}"), target, now)
+
+        if self.domain == "climate" and self.hvac_off:
+            if current == STATE_OFF:
+                return None
+            return self._done(self._call(STATE_OFF, "stänger av termostaten"), STATE_OFF, now)
 
         if self.domain == "climate":
             step = _num(state.attributes.get("target_temp_step")) or 0.5
