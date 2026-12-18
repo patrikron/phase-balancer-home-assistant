@@ -71,6 +71,7 @@
             "default_class": "Klass när ingen planerare anger en",
             "min_interval_s": "Minsta tid mellan höjningar",
             "setback_c": "Sänk termostaten med (vid begränsning)",
+            "climate_off": "Stäng av termostaten i stället (vid begränsning)",
             "min_on_s": "Minsta tid på efter återställning"
           }
         },
@@ -87,6 +88,7 @@
             "default_class": "Klass när ingen planerare anger en",
             "min_interval_s": "Minsta tid mellan höjningar",
             "setback_c": "Sänk termostaten med (vid begränsning)",
+            "climate_off": "Stäng av termostaten i stället (vid begränsning)",
             "min_on_s": "Minsta tid på efter återställning"
           }
         }

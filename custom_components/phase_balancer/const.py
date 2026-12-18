@@ -1,7 +1,7 @@
 """Constants for Fasbalanserare."""
 
 DOMAIN = "phase_balancer"
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 
 CONF_FUSE_A = "fuse_a"
 CONF_MARGIN_A = "margin_a"
@@ -34,6 +34,7 @@ CONF_CLASS = "default_class"
 CONF_MIN_INTERVAL_S = "min_interval_s"
 CONF_SETBACK_C = "setback_c"
 CONF_MIN_ON_S = "min_on_s"
+CONF_CLIMATE_OFF = "climate_off"
 DEFAULT_SETBACK_C = 3.0
 
 KIND_BATTERY = "battery"

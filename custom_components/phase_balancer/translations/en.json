@@ -71,6 +71,7 @@
             "default_class": "Class when no planner names one",
             "min_interval_s": "Least time between raises",
             "setback_c": "Lower the thermostat by (when limited)",
+            "climate_off": "Switch the thermostat off instead (when limited)",
             "min_on_s": "Minimum on time after restore"
           }
         },
@@ -87,6 +88,7 @@
             "default_class": "Class when no planner names one",
             "min_interval_s": "Least time between raises",
             "setback_c": "Lower the thermostat by (when limited)",
+            "climate_off": "Switch the thermostat off instead (when limited)",
             "min_on_s": "Minimum on time after restore"
           }
         }
