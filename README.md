@@ -24,7 +24,7 @@ Kopiera `custom_components/phase_balancer` till `/config/custom_components/`, st
 1. Fyll i säkring, marginal och de tre fassensorerna.
 2. Lägg till varje styrbar enhet med **Lägg till enhet** på integrationens sida: typ, faser, effektsensor, högsta och lägsta effekt, prioritet och klass.
 
-Kortet `custom:phase-balancer-card` laddas automatiskt och visar en stapel per fas: okontrollerad last (grå), varje enhet i sin färg och det som är kvar (streckat), med målet och säkringen som linjer.
+Kortet `custom:phase-balancer-card` laddas automatiskt och visar en stapel per fas: okontrollerad last (grå), varje enhet i sin färg och det som är kvar (streckat), med målet och säkringen som linjer. Under staplarna listas enheterna i den ordning de får utrymme (klass, sedan prioritet), med fas, klass, prio och om de styrs. `show_order: false` döljer ordningen.
 
 ## Entiteter
 

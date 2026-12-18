@@ -4,7 +4,7 @@ Läs hela filen innan du ändrar något. Skriv bara teknisk information om koden
 
 ## Komponenten
 
-`phase_balancer` ("Fasbalanserare"), version **0.3.0**. Håller varje fas under huvudsäkringen och delar ut kvarvarande ström till styrbara enheter efter klass och prioritet. Reglerar i sekunder, till skillnad från planerare (t.ex. `battery_planner`) som planerar per timme mot elpriset. De pratar via entiteter: planeraren publicerar en begäran-sensor, balanseraren publicerar kvar per fas och tilldelning per enhet.
+`phase_balancer` ("Fasbalanserare"), version **0.3.1**. Håller varje fas under huvudsäkringen och delar ut kvarvarande ström till styrbara enheter efter klass och prioritet. Reglerar i sekunder, till skillnad från planerare (t.ex. `battery_planner`) som planerar per timme mot elpriset. De pratar via entiteter: planeraren publicerar en begäran-sensor, balanseraren publicerar kvar per fas och tilldelning per enhet.
 
 - **Skuggläge som standard:** inget skrivs till en enhet förrän dess `switch.<enhet>_styrning` är på (0.2). Batteriet styrs aldrig härifrån.
 
@@ -16,7 +16,7 @@ Läs hela filen innan du ändrar något. Skriv bara teknisk information om koden
 | `control.py` | Ren beslutslogik per styrentitet (`Actuator.step()`/`release()`): number = ampere ur gränsen (tak = sparat värde, golv = entitetens `min`), climate = börvärde − `setback_c`, eller läge av (`climate_off`, 0.3) med tidigare `hvac_mode` som återställs, switch = av vid gräns 0. Går in vid `limited`, släpper när gränsen är tillbaka på `max_kw`. Andras ändringar blir nytt sparat värde efter `SETTLE_S`. Efter återställning vilar enheten `min_on_s` (standard per typ i `KIND_DEFAULTS`), utom när en fas är över säkringen. Sparat/skrivet värde i `Store`. |
 | `switch.py` | `Styrning` per enhet med styrbar entitet (RestoreEntity, av som standard). |
 | `sensor.py`, `binary_sensor.py` | `kvar_l1..3`, `kvar_effekt`, `status` på huvudenheten; `tilldelad` och `begransad` per underpost (`config_subentry_id`). |
-| `www/phase-balancer-card.js` | `custom:phase-balancer-card`, staplar per fas från statusattributen. |
+| `www/phase-balancer-card.js` | `custom:phase-balancer-card`, staplar per fas från statusattributen och enhetslistan i turordning (`show_order`). |
 
 ## Beslut
 

@@ -1,7 +1,8 @@
 // Fasbalanserare – kort med en stapel per fas: okontrollerad last, styrda enheter och det som är kvar.
-const CARD_VERSION = "0.3.0";
+const CARD_VERSION = "0.3.1";
 
 const STATUS_TEXT = { ok: "OK", begransar: "Begränsar", failsafe: "Failsafe", startar: "Startar" };
+const CLASS_TEXT = { maste: "Måste", planerad: "Planerad", komfort: "Komfort", overskott: "Överskott" };
 const COLORS = ["#4c9be8", "#e8a33c", "#7cc47c", "#c77cd6", "#e86d6d", "#4cc7c7", "#b5a642", "#8a8ae0"];
 
 class PhaseBalancerCard extends HTMLElement {
@@ -49,9 +50,11 @@ class PhaseBalancerCard extends HTMLElement {
         <span class="val">${cur[i].toFixed(1)} A</span></div>`;
     }).join("");
 
+    const showOrder = this._config.show_order !== false;
     const list = devs.map((d, j) => `<div class="dev">
+        ${showOrder && d.ordning ? `<span class="ord">${d.ordning}</span>` : ""}
         <span class="dot" style="background:${COLORS[j % COLORS.length]}"></span>
-        <span class="dn">${d.namn} <small>${d.faser.join(" ")}</small></span>
+        <span class="dn">${d.namn} <small>${d.faser.join(" ")}${showOrder && d.klass ? ` · ${CLASS_TEXT[d.klass] || d.klass} ${d.prioritet}` : ""}${d.styrs ? " · styrs" : ""}</small></span>
         <span class="dv ${d.begransad ? "lim" : ""}">${d.drar_kw.toFixed(2)} kW${d.begransad ? ` · får ${d.tilldelad_kw.toFixed(2)} av ${d.begart_kw.toFixed(2)}` : ""}</span>
       </div>`).join("");
 
@@ -67,14 +70,15 @@ class PhaseBalancerCard extends HTMLElement {
         .seg.left{background:transparent;border:1px dashed var(--success-color,#4caf50);box-sizing:border-box}
         .line{position:absolute;top:0;bottom:0;width:2px} .line.target{background:var(--warning-color,#ff9800)} .line.fuse{background:var(--error-color,#db4437)}
         .dev{display:flex;align-items:center;gap:8px;font-size:.9em;margin:4px 0}
-        .dot{width:10px;height:10px;border-radius:50%} .dn{flex:1} .dv{font-variant-numeric:tabular-nums}
+        .dot{width:10px;height:10px;border-radius:50%} .ord{width:16px;text-align:right;font-variant-numeric:tabular-nums;color:var(--secondary-text-color,#727272)} .dn{flex:1} .dv{font-variant-numeric:tabular-nums}
         .dv.lim{color:var(--warning-color,#ff9800)} small{color:var(--secondary-text-color,#727272)}
-        .foot{margin-top:8px;font-size:.85em;color:var(--secondary-text-color,#727272)}
+        .lh{margin-top:10px;font-size:.8em;color:var(--secondary-text-color,#727272)} .foot{margin-top:8px;font-size:.85em;color:var(--secondary-text-color,#727272)}
       </style>
       <ha-card><div class="p">
         <div class="head"><span class="title">${this._config.title || "Fasbalanserare"}</span>
           <span class="st ${st.state}">${STATUS_TEXT[st.state] || st.state} · ${a.lage || ""}</span></div>
         ${rows}
+        ${showOrder && devs.length ? `<div class="lh">Ordning när det blir trångt (först överst)</div>` : ""}
         ${list}
         <div class="foot">Kvar ${a.kvar_a ? Math.min(...a.kvar_a).toFixed(1) : "–"} A på fullaste fasen ·
           idag över målet ${(today.over_mal_min || 0).toFixed(0)} min, över säkringen ${(today.over_sakring_min || 0).toFixed(0)} min</div>
