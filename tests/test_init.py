@@ -217,3 +217,13 @@ async def test_thermostat_is_switched_off_and_mode_restored(hass: HomeAssistant)
     await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.element_lilla_toa_styrning"}, blocking=True)
     await hass.async_block_till_done()
     assert calls[-1].data == {"entity_id": "climate.toa", "hvac_mode": "heat"}
+
+
+async def test_status_lists_devices_in_the_order_they_get_room(hass: HomeAssistant):
+    hass.states.async_set("sensor.goe_effekt", "0", W)
+    hass.states.async_set("sensor.el_l1", "0", W)
+    _phases(hass, 2, 2, 2)
+    await _setup(hass, [_element("Element Tvättstuga", "L1", "sensor.el_l1", priority=9), _charger()])
+    devs = hass.states.get("sensor.fasbalanserare_status").attributes["enheter"]
+    assert [(d["ordning"], d["namn"], d["klass"], d["prioritet"]) for d in devs] == [
+        (1, "Laddbox", "planerad", 7), (2, "Element Tvättstuga", "komfort", 9)]

@@ -18,7 +18,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .balancer import Balancer, DeviceSpec, Request
+from .balancer import Balancer, DeviceSpec, Request, class_rank
 from .control import CONTROL_DOMAINS, Actuator, Call
 from .const import (
     CONF_CLASS, CONF_CONTROL_ENTITY, CONF_FUSE_A, CONF_HOLD_S, CONF_KIND, CONF_MARGIN_A, CONF_MAX_KW, CONF_MIN_INTERVAL_S,
@@ -257,17 +257,29 @@ class PhaseBalancerHub:
             "matningens_alder_s": None if self.measurement_age_s is None else round(self.measurement_age_s, 1),
             "sakring_a": self.balancer.fuse_a,
             **self.balancer.info(),
-            "enheter": [
-                {
-                    "namn": spec.name,
-                    "faser": [PHASE_NAMES[p] for p in spec.phases],
-                    "drar_kw": round(self.draws.get(spec.id, 0.0), 2),
-                    "tilldelad_kw": round(self.balancer.devices[spec.id].limit_kw, 2),
-                    "begart_kw": round(self.balancer.devices[spec.id].requested_kw, 2),
-                    "begransad": self.balancer.devices[spec.id].limited,
-                    "styrs": self.control_on.get(spec.id, False),
-                    "styrning": self.actuators[spec.id].note if spec.id in self.actuators else "",
-                }
-                for spec in self.specs
-            ],
+            "enheter": self._device_list(),
         }
+
+    def _device_list(self) -> list[dict[str, Any]]:
+        """Devices in the order they get room: class, then priority (10 first)."""
+        def cls(spec: DeviceSpec) -> str:
+            return self.balancer.devices[spec.id].cls or spec.default_class
+        order = sorted(range(len(self.specs)),
+                       key=lambda i: (class_rank(cls(self.specs[i])), -self.specs[i].priority, i))
+        out = []
+        for n, i in enumerate(order, 1):
+            spec, d = self.specs[i], self.balancer.devices[self.specs[i].id]
+            out.append({
+                "ordning": n,
+                "namn": spec.name,
+                "klass": cls(spec),
+                "prioritet": spec.priority,
+                "faser": [PHASE_NAMES[p] for p in spec.phases],
+                "drar_kw": round(self.draws.get(spec.id, 0.0), 2),
+                "tilldelad_kw": round(d.limit_kw, 2),
+                "begart_kw": round(d.requested_kw, 2),
+                "begransad": d.limited,
+                "styrs": self.control_on.get(spec.id, False),
+                "styrning": self.actuators[spec.id].note if spec.id in self.actuators else "",
+            })
+        return out
