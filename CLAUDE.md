@@ -4,7 +4,7 @@ Läs hela filen innan du ändrar något. Skriv bara teknisk information om koden
 
 ## Komponenten
 
-`phase_balancer` ("Fasbalanserare"), version **0.3.2**. Håller varje fas under huvudsäkringen och delar ut kvarvarande ström till styrbara enheter efter klass och prioritet. Reglerar i sekunder, till skillnad från planerare (t.ex. `battery_planner`) som planerar per timme mot elpriset. De pratar via entiteter: planeraren publicerar en begäran-sensor, balanseraren publicerar kvar per fas och tilldelning per enhet.
+`phase_balancer` ("Fasbalanserare"), version **0.3.3**. Håller varje fas under huvudsäkringen och delar ut kvarvarande ström till styrbara enheter efter klass och prioritet. Reglerar i sekunder, till skillnad från planerare (t.ex. `battery_planner`) som planerar per timme mot elpriset. De pratar via entiteter: planeraren publicerar en begäran-sensor, balanseraren publicerar kvar per fas och tilldelning per enhet.
 
 - **Skuggläge som standard:** inget skrivs till en enhet förrän dess `switch.<enhet>_styrning` är på (0.2). Batteriet styrs aldrig härifrån.
 
@@ -22,7 +22,7 @@ Läs hela filen innan du ändrar något. Skriv bara teknisk information om koden
 
 - Klasser i ordning: `maste`, `planerad`, `komfort`, `overskott`.
 - Element och relälaster är på/av (`ON_OFF_KINDS`); laddbox har minsta effekt (6 A × faser).
-- Utan begäran-sensor = enhetens nuvarande drag är dess önskan.
+- Utan begäran-sensor = enhetens nuvarande drag är dess önskan. Medan styrningen håller enheten (avstängd eller sänkt) begär den det den drog innan (`hub._wish`, 0.3.3), så den visas som begränsad och slås på igen först när faserna har plats.
 - Hubben släpper (återställer) alla enheter vid failsafe, när brytaren slås av och vid unload.
 - Planerat: reservkälla för fasmätning (t.ex. växelriktarens effekt per fas via Modbus), riktning (export) i fasmätningen.
 

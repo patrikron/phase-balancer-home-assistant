@@ -227,3 +227,44 @@ async def test_status_lists_devices_in_the_order_they_get_room(hass: HomeAssista
     devs = hass.states.get("sensor.fasbalanserare_status").attributes["enheter"]
     assert [(d["ordning"], d["namn"], d["klass"], d["prioritet"]) for d in devs] == [
         (1, "Laddbox", "planerad", 7), (2, "Element Tvättstuga", "komfort", 9)]
+
+
+async def test_switched_off_water_heater_stays_limited_until_its_phases_have_room(hass: HomeAssistant, freezer):
+    """A relay we switched off draws nothing, but it still wants its power: it shows as limited,
+    and is switched on again only when the phases have room for it, not blindly after min_interval."""
+    hass.states.async_set("switch.vvb", "on")
+    hass.states.async_set("sensor.vvb_effekt", "3100", W)
+    sub = ConfigSubentryData(
+        data={"kind": "relay", "phases": ["L2", "L3"], "power_sensor": "sensor.vvb_effekt",
+              "control_entity": "switch.vvb", "max_kw": 3.1, "min_kw": 0.0, "priority": 10,
+              "default_class": "planerad", "min_interval_s": 600},
+        subentry_type="device", title="Varmvattenberedare", unique_id=None)
+    _phases(hass, 3, 10, 11)
+    await _setup(hass, [sub])
+    await hass.services.async_call("switch", "turn_on", {"entity_id": "switch.varmvattenberedare_styrning"}, blocking=True)
+    await hass.async_block_till_done()
+    offs = async_mock_service(hass, "switch", "turn_off")    # after the control switch is on
+    ons = async_mock_service(hass, "switch", "turn_on")
+
+    _phases(hass, 3, 10, 17.6)            # another load on L3: over the fuse
+    await hass.async_block_till_done()
+    assert offs[-1].data == {"entity_id": "switch.vvb"}
+    hass.states.async_set("switch.vvb", "off")
+    hass.states.async_set("sensor.vvb_effekt", "0", W)
+
+    def tick(l3):
+        freezer.tick(timedelta(seconds=5))
+        _phases(hass, 3, 3.3, l3)
+        async_fire_time_changed(hass)
+
+    for _ in range(150):                  # 12.5 min, the other load still runs: 15 − 10.9 A < 6.7 A
+        tick(10.9)
+        await hass.async_block_till_done()
+    assert hass.states.get("binary_sensor.varmvattenberedare_begransad").state == "on"
+    assert hass.states.get("sensor.fasbalanserare_status").state == "begransar"
+    assert not [c for c in ons if c.data["entity_id"] == "switch.vvb"]
+
+    for _ in range(40):                   # the other load stops: on again after recover_s
+        tick(4.1)
+        await hass.async_block_till_done()
+    assert [c.data for c in ons if c.data["entity_id"] == "switch.vvb"] == [{"entity_id": "switch.vvb"}]

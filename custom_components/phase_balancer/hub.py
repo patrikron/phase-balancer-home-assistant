@@ -108,6 +108,7 @@ class PhaseBalancerHub:
         self.control_on: dict[str, bool] = {sid: False for sid in self.actuators}
         self._store: Store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.control")
         self._stored: dict[str, Any] = {}
+        self._wish: dict[str, float] = {}   # what a device without a planner drew before we held it
 
     @property
     def signal(self) -> str:
@@ -228,8 +229,17 @@ class PhaseBalancerHub:
                 continue
             # No planner: the device asks for what it draws now (an element for its full power)
             draw = self.draws.get(spec.id, 0.0)
-            if draw > 0.05:
-                out[spec.id] = Request(kw=spec.max_kw if spec.on_off and spec.max_kw > 0 else draw)
+            kw = spec.max_kw if spec.on_off and spec.max_kw > 0 and draw > 0.05 else draw
+            act = self.actuators.get(spec.id)
+            if act is not None and act.engaged and self.control_on.get(spec.id):
+                # While we hold it (a switch off, a charger lowered) its draw is our doing, not its
+                # wish: it keeps asking for what it drew before, so it shows as limited and only
+                # gets its power back when the phases have room for it.
+                kw = max(kw, self._wish.get(spec.id, spec.max_kw if spec.on_off else 0.0))
+            else:
+                self._wish[spec.id] = kw
+            if kw > 0.05:
+                out[spec.id] = Request(kw=kw)
         return out
 
     @callback
