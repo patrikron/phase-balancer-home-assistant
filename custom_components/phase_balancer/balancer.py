@@ -88,6 +88,9 @@ def allocate(specs: list[DeviceSpec], requests: dict[str, Request],
         want = min(req.kw, spec.max_kw) if spec.max_kw > 0 else req.kw
         room = max(0.0, a_to_kw(min(left[p] for p in spec.phases), n))
         least = want if spec.on_off else (spec.min_kw if req.min_kw is None else req.min_kw)
+        # A charger at its lowest current often draws a little under min_kw
+        # (6 A × 3 at 223 V is 4.0 kW, not 4.1). What it already draws fits.
+        least = min(least, want)
         give = min(want, room)
         if give + EPS < least:
             give = 0.0
