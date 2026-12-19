@@ -96,7 +96,7 @@ class PhaseBalancerCard extends HTMLElement {
         <div class="head"><span class="title">${this._config.title || "Fasbalanserare"}</span>
           <span class="st ${st.state}">${STATUS_TEXT[st.state] || st.state} · ${a.lage || ""}</span></div>
         ${rows}
-        ${showOrder && devs.length ? `<div class="lh">Ordning när det blir trångt (först överst)</div>` : ""}
+        ${showOrder && devs.length ? `<div class="lh">Turordning: överst får plats först och stängs av sist</div>` : ""}
         ${list}
         <div class="foot">Kvar ${a.kvar_a ? Math.min(...a.kvar_a).toFixed(1) : "–"} A på fullaste fasen ·
           idag över målet ${(today.over_mal_min || 0).toFixed(0)} min, över säkringen ${(today.over_sakring_min || 0).toFixed(0)} min</div>
