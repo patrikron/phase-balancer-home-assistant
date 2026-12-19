@@ -4,7 +4,7 @@ Läs hela filen innan du ändrar något. Skriv bara teknisk information om koden
 
 ## Komponenten
 
-`phase_balancer` ("Fasbalanserare"), version **0.3.1**. Håller varje fas under huvudsäkringen och delar ut kvarvarande ström till styrbara enheter efter klass och prioritet. Reglerar i sekunder, till skillnad från planerare (t.ex. `battery_planner`) som planerar per timme mot elpriset. De pratar via entiteter: planeraren publicerar en begäran-sensor, balanseraren publicerar kvar per fas och tilldelning per enhet.
+`phase_balancer` ("Fasbalanserare"), version **0.3.2**. Håller varje fas under huvudsäkringen och delar ut kvarvarande ström till styrbara enheter efter klass och prioritet. Reglerar i sekunder, till skillnad från planerare (t.ex. `battery_planner`) som planerar per timme mot elpriset. De pratar via entiteter: planeraren publicerar en begäran-sensor, balanseraren publicerar kvar per fas och tilldelning per enhet.
 
 - **Skuggläge som standard:** inget skrivs till en enhet förrän dess `switch.<enhet>_styrning` är på (0.2). Batteriet styrs aldrig härifrån.
 

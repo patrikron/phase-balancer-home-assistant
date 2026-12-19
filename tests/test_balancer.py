@@ -36,6 +36,15 @@ def test_on_off_device_gets_nothing_when_it_does_not_fit():
     assert left[L2] == 3.0
 
 
+def test_charger_drawing_under_its_minimum_still_gets_what_it_draws():
+    car = DeviceSpec("car", "Laddbox", (L1, L2, L3), 11.0, min_kw=4.1, default_class="planerad")
+    alloc, _ = allocate([car], {"car": Request(4.02)}, [8.0, 8.0, 8.0])
+    assert alloc["car"] == 4.02
+    # but not when even that does not fit
+    alloc, _ = allocate([car], {"car": Request(4.02)}, [5.0, 5.0, 5.0])
+    assert alloc["car"] == 0.0
+
+
 def test_class_beats_priority_and_priority_breaks_ties():
     battery = DeviceSpec("bat", "Batteri", (L1, L2, L3), 10.0, priority=8, default_class="planerad")
     car = DeviceSpec("car", "Bil", (L1, L2, L3), 11.0, min_kw=4.1, priority=5, default_class="planerad")
