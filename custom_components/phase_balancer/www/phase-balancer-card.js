@@ -1,8 +1,9 @@
 // Fasbalanserare – kort med en stapel per fas: okontrollerad last, styrda enheter och det som är kvar.
-const CARD_VERSION = "0.3.3";
+const CARD_VERSION = "0.4.0";
 
 const STATUS_TEXT = { ok: "OK", begransar: "Begränsar", failsafe: "Failsafe", startar: "Startar" };
 const CLASS_TEXT = { maste: "Måste", planerad: "Planerad", komfort: "Komfort", overskott: "Överskott" };
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const COLORS = ["#4c9be8", "#e8a33c", "#7cc47c", "#c77cd6", "#e86d6d", "#4cc7c7", "#b5a642", "#8a8ae0"];
 
 class PhaseBalancerCard extends HTMLElement {
@@ -20,6 +21,8 @@ class PhaseBalancerCard extends HTMLElement {
     const key = st.last_updated;
     if (key === this._key) return;
     this._key = key;
+    const open = this.shadowRoot.querySelector("details.log");
+    if (open) this._logOpen = open.open;
     this.shadowRoot.innerHTML = this._render(st);
   }
 
@@ -54,9 +57,19 @@ class PhaseBalancerCard extends HTMLElement {
     const list = devs.map((d, j) => `<div class="dev">
         ${showOrder && d.ordning ? `<span class="ord">${d.ordning}</span>` : ""}
         <span class="dot" style="background:${COLORS[j % COLORS.length]}"></span>
-        <span class="dn">${d.namn} <small>${d.faser.join(" ")}${showOrder && d.klass ? ` · ${CLASS_TEXT[d.klass] || d.klass} ${d.prioritet}` : ""}${d.styrs ? " · styrs" : ""}</small></span>
+        <span class="dn">${esc(d.namn)} <small>${d.faser.join(" ")}${showOrder && d.klass ? ` · ${CLASS_TEXT[d.klass] || d.klass} ${d.prioritet}` : ""}${d.styrs ? " · styrs" : ""}</small>
+          ${d.lastbalanserad ? `<span class="lb" title="${esc(d.styrning)}">Lastbalanserad${d.styrning ? ` · ${esc(d.styrning)}` : ""}</span>` : ""}</span>
         <span class="dv ${d.begransad ? "lim" : ""}">${d.drar_kw.toFixed(2)} kW${d.begransad ? ` · får ${d.tilldelad_kw.toFixed(2)} av ${d.begart_kw.toFixed(2)}` : ""}</span>
       </div>`).join("");
+
+    const logRows = this._config.log_rows ?? 10;
+    const log = (a.logg || []).slice(0, logRows);
+    const hhmm = (t) => { const d = new Date(t); return isNaN(d) ? esc(t) : d.toLocaleString("sv-SE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); };
+    const logHtml = logRows > 0 ? `<details class="log" ${this._logOpen ? "open" : ""}>
+        <summary>Logg${log.length ? ` · senast ${hhmm(log[0].tid)}` : " · inget lastbalanserat än"}</summary>
+        ${log.map((e) => `<div class="le"><span class="lt">${hhmm(e.tid)}</span><span class="ln">${esc(e.enhet)}</span>
+          <span class="la">${esc(e.handling)}</span><span class="lf">${(e.faser_a || []).map((x) => Number(x).toFixed(1)).join(" / ")} A</span></div>`).join("")}
+      </details>` : "";
 
     const today = a.idag || {};
     return `<style>
@@ -72,6 +85,11 @@ class PhaseBalancerCard extends HTMLElement {
         .dev{display:flex;align-items:center;gap:8px;font-size:.9em;margin:4px 0}
         .dot{width:10px;height:10px;border-radius:50%} .ord{width:16px;text-align:right;font-variant-numeric:tabular-nums;color:var(--secondary-text-color,#727272)} .dn{flex:1} .dv{font-variant-numeric:tabular-nums}
         .dv.lim{color:var(--warning-color,#ff9800)} small{color:var(--secondary-text-color,#727272)}
+        .lb{display:inline-block;margin-left:4px;padding:0 6px;border-radius:8px;font-size:.8em;background:var(--warning-color,#ff9800);color:#fff}
+        details.log{margin-top:10px;font-size:.85em} summary{cursor:pointer;color:var(--secondary-text-color,#727272)}
+        .le{display:grid;grid-template-columns:auto 1fr auto;column-gap:8px;margin:3px 0}
+        .lt{color:var(--secondary-text-color,#727272);font-variant-numeric:tabular-nums} .ln{font-weight:500}
+        .la{grid-column:2} .lf{grid-row:1;grid-column:3;color:var(--secondary-text-color,#727272);font-variant-numeric:tabular-nums}
         .lh{margin-top:10px;font-size:.8em;color:var(--secondary-text-color,#727272)} .foot{margin-top:8px;font-size:.85em;color:var(--secondary-text-color,#727272)}
       </style>
       <ha-card><div class="p">
@@ -82,6 +100,7 @@ class PhaseBalancerCard extends HTMLElement {
         ${list}
         <div class="foot">Kvar ${a.kvar_a ? Math.min(...a.kvar_a).toFixed(1) : "–"} A på fullaste fasen ·
           idag över målet ${(today.over_mal_min || 0).toFixed(0)} min, över säkringen ${(today.over_sakring_min || 0).toFixed(0)} min</div>
+        ${logHtml}
       </div></ha-card>`;
   }
 

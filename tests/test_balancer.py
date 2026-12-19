@@ -125,3 +125,21 @@ def test_left_kw_is_set_by_the_fullest_phase():
     b = Balancer(16, 1, [])
     b.update(T0, [5, 12, 3], {}, {})
     assert round(b.left_kw, 2) == round(a_to_kw(3, 3), 2)
+
+
+def test_small_overload_waits_for_hold_and_a_large_one_cuts_at_once():
+    vvb = DeviceSpec("vvb", "VVB", (L2, L3), 3.1, on_off=True)
+    b = Balancer(16, 0, [vvb], hold_s=120, recover_s=180, overload_a=2)
+    on = {"vvb": Request(3.1)}
+    draw = {"vvb": 3.1}
+    b.update(T0, [3, 10, 17.6], draw, on)            # 1.6 A over the fuse: allowed for hold_s
+    assert b.devices["vvb"].limit_kw == 3.1
+    assert not b.hard
+    b.update(T0 + timedelta(seconds=60), [3, 10, 17.6], draw, on)
+    assert b.devices["vvb"].limit_kw == 3.1
+    b.update(T0 + timedelta(seconds=125), [3, 10, 17.6], draw, on)
+    assert b.devices["vvb"].limit_kw == 0.0         # still there after hold_s: off
+    b2 = Balancer(16, 0, [vvb], hold_s=120, recover_s=180, overload_a=2)
+    b2.update(T0, [3, 10, 18.5], draw, on)           # more than 2 A over: off at once
+    assert b2.hard
+    assert b2.devices["vvb"].limit_kw == 0.0

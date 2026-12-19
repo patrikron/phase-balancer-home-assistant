@@ -1,7 +1,7 @@
 """Constants for Fasbalanserare."""
 
 DOMAIN = "phase_balancer"
-VERSION = "0.3.3"
+VERSION = "0.4.0"
 
 CONF_FUSE_A = "fuse_a"
 CONF_MARGIN_A = "margin_a"
@@ -11,6 +11,7 @@ CONF_PHASE_L3 = "phase_l3"
 CONF_HOLD_S = "hold_s"
 CONF_RECOVER_S = "recover_s"
 CONF_STALE_S = "stale_s"
+CONF_OVERLOAD_A = "overload_a"
 
 DEFAULTS = {
     CONF_FUSE_A: 16.0,
@@ -18,6 +19,7 @@ DEFAULTS = {
     CONF_HOLD_S: 45,
     CONF_RECOVER_S: 180,
     CONF_STALE_S: 60,
+    CONF_OVERLOAD_A: 2.0,
 }
 
 SUBENTRY_DEVICE = "device"
@@ -57,3 +59,4 @@ KIND_DEFAULTS = {
 }
 
 UPDATE_INTERVAL_S = 5
+LOG_SIZE = 50           # entries kept in the balancing log

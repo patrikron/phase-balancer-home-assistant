@@ -268,3 +268,40 @@ async def test_switched_off_water_heater_stays_limited_until_its_phases_have_roo
         tick(4.1)
         await hass.async_block_till_done()
     assert [c.data for c in ons if c.data["entity_id"] == "switch.vvb"] == [{"entity_id": "switch.vvb"}]
+
+
+async def test_held_device_is_shown_and_logged(hass: HomeAssistant):
+    hass.states.async_set("switch.vvb", "on")
+    hass.states.async_set("sensor.vvb_effekt", "3100", W)
+    sub = ConfigSubentryData(
+        data={"kind": "relay", "phases": ["L2", "L3"], "power_sensor": "sensor.vvb_effekt",
+              "control_entity": "switch.vvb", "max_kw": 3.1, "min_kw": 0.0, "priority": 10,
+              "default_class": "planerad", "min_interval_s": 600},
+        subentry_type="device", title="Varmvattenberedare", unique_id=None)
+    hass.states.async_set("sensor.el_l1", "0", W)
+    _phases(hass, 3, 10, 11)
+    await _setup(hass, [sub, _element("Element Tvättstuga", "L1", "sensor.el_l1")])
+    await hass.services.async_call("switch", "turn_on", {"entity_id": "switch.varmvattenberedare_styrning"}, blocking=True)
+    await hass.async_block_till_done()
+    offs = async_mock_service(hass, "switch", "turn_off")
+    _phases(hass, 3, 10, 19)              # 3 A over the fuse: more than the 2 A allowed
+    await hass.async_block_till_done()
+    assert offs[-1].data == {"entity_id": "switch.vvb"}
+    hass.states.async_set("switch.vvb", "off")
+    hass.states.async_set("sensor.vvb_effekt", "0", W)
+    hass.states.async_set("sensor.el_l1", "1000", W)      # an element we do not control, on a full L1
+    _phases(hass, 16.5, 3, 12)
+    await hass.async_block_till_done()
+
+    lim = hass.states.get("binary_sensor.varmvattenberedare_begransad")
+    assert lim.state == "on"
+    assert lim.attributes["lastbalanserad"] is True
+    assert lim.attributes["styrning"] == "stänger av"
+    assert hass.states.get("sensor.varmvattenberedare_tilldelad").attributes["lastbalanserad"] is True
+    status = hass.states.get("sensor.fasbalanserare_status").attributes
+    assert [d["lastbalanserad"] for d in status["enheter"]] == [True, False]
+    log = status["logg"]
+    assert [(e["enhet"], e["handling"]) for e in log] == [
+        ("Element Tvättstuga", "begränsad till 0.00 av 1.00 kW (styrs inte)"),
+        ("Varmvattenberedare", "stänger av")]
+    assert log[1]["faser_a"] == [3.0, 10.0, 19.0]

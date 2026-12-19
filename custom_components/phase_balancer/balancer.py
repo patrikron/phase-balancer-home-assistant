@@ -12,7 +12,9 @@ The balancer keeps every phase under the main fuse. Each controllable device is 
 3. ``Balancer.update()``: turns the allocation into a limit per device, quickly down and slowly up
    (the same rhythm as the battery planner's ``PhaseGuard``): down at once when a phase is over the
    fuse itself, after ``hold_s`` seconds when it is only over the target, and up again only after
-   ``recover_s`` seconds with room to spare.
+   ``recover_s`` seconds with room to spare. A small overload (up to ``overload_a`` amps over the
+   fuse) is treated like being over the target: a fuse carries that for a long time (a gG fuse is
+   specified not to blow at 1.25 × its rating for an hour), so a short peak does not cut anything.
 
 In shadow mode the limits are only published. Nothing is written to any device.
 """
@@ -126,8 +128,9 @@ class Balancer:
     """Limits per device that keep every phase under the fuse."""
 
     def __init__(self, fuse_a: float, margin_a: float, specs: list[DeviceSpec],
-                 hold_s: float = 45, recover_s: float = 180) -> None:
+                 hold_s: float = 45, recover_s: float = 180, overload_a: float = 0.0) -> None:
         self.fuse_a, self.margin_a = fuse_a, margin_a
+        self.overload_a = max(0.0, overload_a)
         self.specs = list(specs)
         self.hold_s, self.recover_s = hold_s, recover_s
         self.devices = {s.id: DeviceState(limit_kw=s.max_kw, cls=s.default_class, day=_new_day()) for s in specs}
@@ -141,6 +144,11 @@ class Balancer:
     @property
     def limiting(self) -> bool:
         return any(d.limited for d in self.devices.values())
+
+    @property
+    def hard(self) -> bool:
+        """A phase is over the fuse by more than the allowed overload: act at once."""
+        return bool(self.currents) and max(self.currents) > self.fuse_a + self.overload_a + EPS
 
     @property
     def left_kw(self) -> float:
@@ -176,7 +184,7 @@ class Balancer:
         self.day["hogsta_a"] = round(max(self.day["hogsta_a"], max(self.currents)), 1)
         self.free_a = free_per_phase(self.currents, self.fuse_a, self.margin_a, self.specs, draws)
         alloc, self.left_a = allocate(self.specs, requests, self.free_a)
-        hard = max(self.currents) > self.fuse_a + EPS
+        hard = self.hard
 
         changed = False
         for spec in self.specs:
@@ -243,6 +251,7 @@ class Balancer:
             "faser_a": [round(c, 1) for c in self.currents],
             "tyngsta_fas": worst,
             "mal_a": round(self.fuse_a - self.margin_a, 1),
+            "overlast_a": round(self.overload_a, 1),
             "okontrollerad_a": [round(self.fuse_a - self.margin_a - f, 1) for f in self.free_a],
             "kvar_a": [round(x, 1) for x in self.left_a],
             "idag": {k: (round(v, 2) if isinstance(v, float) else v) for k, v in self.day.items()},
