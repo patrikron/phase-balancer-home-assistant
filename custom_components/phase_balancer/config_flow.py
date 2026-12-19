@@ -14,7 +14,7 @@ from homeassistant.helpers import selector
 from .balancer import CLASSES
 from .const import (
     CONF_CLASS, CONF_CONTROL_ENTITY, CONF_FUSE_A, CONF_HOLD_S, CONF_KIND, CONF_MARGIN_A, CONF_MAX_KW,
-    CONF_MIN_INTERVAL_S, CONF_MIN_KW, CONF_MIN_ON_S, CONF_PHASE_L1, CONF_PHASE_L2, CONF_PHASE_L3, CONF_PHASES,
+    CONF_MIN_INTERVAL_S, CONF_MIN_KW, CONF_MIN_ON_S, CONF_OVERLOAD_A, CONF_PHASE_L1, CONF_PHASE_L2, CONF_PHASE_L3, CONF_PHASES,
     CONF_POWER_SENSOR, CONF_PRIORITY, CONF_RECOVER_S, CONF_REQUEST_SENSOR, CONF_SETBACK_C, CONF_STALE_S, CONF_CLIMATE_OFF,
     DEFAULT_SETBACK_C, DEFAULTS, DOMAIN,
     KIND_DEFAULTS, KINDS, PHASE_NAMES, SUBENTRY_DEVICE,
@@ -46,6 +46,7 @@ def house_schema(d: dict[str, Any]) -> vol.Schema:
         opt(CONF_PHASE_L1): _sensor("current"),
         opt(CONF_PHASE_L2): _sensor("current"),
         opt(CONF_PHASE_L3): _sensor("current"),
+        opt(CONF_OVERLOAD_A): _num(0, 5, 0.5, "A"),
         opt(CONF_HOLD_S): _num(0, 600, 5, "s"),
         opt(CONF_RECOVER_S): _num(0, 1800, 10, "s"),
         opt(CONF_STALE_S): _num(10, 600, 5, "s"),

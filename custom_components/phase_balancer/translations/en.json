@@ -10,6 +10,7 @@
           "phase_l1": "Current L1",
           "phase_l2": "Current L2",
           "phase_l3": "Current L3",
+          "overload_a": "Allowed overload over the fuse (A, waits like over target)",
           "hold_s": "Lower after (seconds over target)",
           "recover_s": "Raise after (seconds with room)",
           "stale_s": "Failsafe when the measurement is older than"
@@ -33,6 +34,7 @@
           "phase_l1": "Current L1",
           "phase_l2": "Current L2",
           "phase_l3": "Current L3",
+          "overload_a": "Allowed overload over the fuse (A, waits like over target)",
           "hold_s": "Lower after (seconds over target)",
           "recover_s": "Raise after (seconds with room)",
           "stale_s": "Failsafe when the measurement is older than"

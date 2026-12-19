@@ -130,6 +130,8 @@ class AllocatedSensor(_Sensor):
             "faser": d.get(CONF_PHASES),
             "prioritet": d.get(CONF_PRIORITY),
             "standardklass": d.get(CONF_CLASS),
+            "lastbalanserad": self.hub.held(self._subentry_id),
+            "styrning": self.hub.actuators[self._subentry_id].note if self._subentry_id in self.hub.actuators else "",
         }
 
 

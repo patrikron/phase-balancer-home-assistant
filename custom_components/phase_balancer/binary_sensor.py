@@ -1,8 +1,11 @@
-"""Binary sensor per device: on when the device gets less than it asked for."""
+"""Binary sensor per device: on when the device gets less than it asked for, or while the hub holds it
+(switched off, lowered or set back) so that a planner can see that its device is not running as planned."""
 
 from __future__ import annotations
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
+from typing import Any
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -18,7 +21,12 @@ class LimitedSensor(_Entity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool:
-        return self.hub.balancer.devices[self._subentry_id].limited
+        return self.hub.balancer.devices[self._subentry_id].limited or self.hub.held(self._subentry_id)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        act = self.hub.actuators.get(self._subentry_id)
+        return {"lastbalanserad": self.hub.held(self._subentry_id), "styrning": act.note if act else ""}
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry,

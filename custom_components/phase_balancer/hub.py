@@ -7,6 +7,7 @@ when its own "Styrning" switch is on; then `control.Actuator` decides what to wr
 from __future__ import annotations
 
 import logging
+from collections import deque
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -22,9 +23,9 @@ from .balancer import Balancer, DeviceSpec, Request, class_rank
 from .control import CONTROL_DOMAINS, Actuator, Call
 from .const import (
     CONF_CLASS, CONF_CONTROL_ENTITY, CONF_FUSE_A, CONF_HOLD_S, CONF_KIND, CONF_MARGIN_A, CONF_MAX_KW, CONF_MIN_INTERVAL_S,
-    CONF_MIN_KW, CONF_PHASE_L1, CONF_PHASE_L2, CONF_PHASE_L3, CONF_PHASES, CONF_POWER_SENSOR,
+    CONF_MIN_KW, CONF_OVERLOAD_A, CONF_PHASE_L1, CONF_PHASE_L2, CONF_PHASE_L3, CONF_PHASES, CONF_POWER_SENSOR,
     CONF_PRIORITY, CONF_RECOVER_S, CONF_REQUEST_SENSOR, CONF_SETBACK_C, CONF_MIN_ON_S, CONF_CLIMATE_OFF, CONF_STALE_S, DEFAULT_SETBACK_C,
-    DEFAULTS, DOMAIN, KIND_BATTERY, KIND_DEFAULTS, ON_OFF_KINDS,
+    DEFAULTS, DOMAIN, KIND_BATTERY, KIND_DEFAULTS, LOG_SIZE, ON_OFF_KINDS,
     PHASE_NAMES, SUBENTRY_DEVICE, UPDATE_INTERVAL_S,
 )
 
@@ -90,7 +91,8 @@ class PhaseBalancerHub:
         }
         self.specs = [self._spec(sid, d) for sid, d in self.devices.items()]
         self.balancer = Balancer(float(cfg[CONF_FUSE_A]), float(cfg[CONF_MARGIN_A]), self.specs,
-                                 hold_s=float(cfg[CONF_HOLD_S]), recover_s=float(cfg[CONF_RECOVER_S]))
+                                 hold_s=float(cfg[CONF_HOLD_S]), recover_s=float(cfg[CONF_RECOVER_S]),
+                                 overload_a=float(cfg.get(CONF_OVERLOAD_A) or 0))
         self.status = STATUS_STARTING
         self.measurement_age_s: float | None = None
         self.draws: dict[str, float] = {}
@@ -108,6 +110,9 @@ class PhaseBalancerHub:
         self.control_on: dict[str, bool] = {sid: False for sid in self.actuators}
         self._store: Store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.control")
         self._stored: dict[str, Any] = {}
+        self._wish: dict[str, float] = {}   # what a device without a planner drew before we held it
+        self.log: deque[dict[str, Any]] = deque(maxlen=LOG_SIZE)   # what was balanced, newest last
+        self._was_limited: dict[str, bool] = {}
 
     @property
     def signal(self) -> str:
@@ -134,7 +139,8 @@ class PhaseBalancerHub:
         data = await self._store.async_load() or {}
         for sid, act in self.actuators.items():
             act.load(data.get(sid))
-        self._stored = {sid: a.dump() for sid, a in self.actuators.items()}
+        self.log.extend(e for e in data.get("_logg") or [] if isinstance(e, dict))
+        self._stored = self._dump()
 
     @callback
     def async_start(self) -> None:
@@ -153,7 +159,7 @@ class PhaseBalancerHub:
         now = dt_util.utcnow()
         for sid, act in self.actuators.items():
             act.last_write = None
-            self._run(act.release(self.hass.states.get(act.entity_id), now))
+            self._run(act.release(self.hass.states.get(act.entity_id), now), sid, now)
         self._save()
 
     @callback
@@ -165,7 +171,7 @@ class PhaseBalancerHub:
         if not on:
             act = self.actuators[sid]
             act.last_write = None
-            self._run(act.release(self.hass.states.get(act.entity_id), dt_util.utcnow()))
+            self._run(act.release(self.hass.states.get(act.entity_id), dt_util.utcnow()), sid)
             self._save()
         self.async_update()
 
@@ -173,28 +179,62 @@ class PhaseBalancerHub:
     def controlling(self) -> bool:
         return any(self.control_on.values())
 
-    def _run(self, call: Call | None) -> None:
+    def held(self, sid: str) -> bool:
+        """The hub holds the device now: switched off, lowered or set back by us."""
+        act = self.actuators.get(sid)
+        return act is not None and act.engaged and self.control_on.get(sid, False)
+
+    def _log(self, sid: str, text: str, now: datetime) -> None:
+        spec = next((s for s in self.specs if s.id == sid), None)
+        self.log.append({
+            "tid": dt_util.as_local(now).isoformat(timespec="seconds"),
+            "enhet": spec.name if spec else sid,
+            "handling": text,
+            "faser_a": [round(c, 1) for c in self.balancer.currents],
+        })
+
+    def _run(self, call: Call | None, sid: str | None = None, now: datetime | None = None) -> None:
         if call is None:
             return
+        if sid is not None:
+            self._log(sid, call.reason, now or dt_util.utcnow())
         _LOGGER.info("%s: %s.%s %s (%s)", self.entry.title, call.domain, call.service, call.data, call.reason)
         self.hass.async_create_task(
             self.hass.services.async_call(call.domain, call.service, call.data, blocking=False))
 
+    def _dump(self) -> dict[str, Any]:
+        return {**{sid: a.dump() for sid, a in self.actuators.items()}, "_logg": list(self.log)}
+
     def _save(self) -> None:
-        data = {sid: a.dump() for sid, a in self.actuators.items()}
+        data = self._dump()
         if data != self._stored:
             self._stored = data
             self._store.async_delay_save(lambda: data, 1)
 
     def _control(self, now: datetime, failsafe: bool) -> None:
-        hard = bool(self.balancer.currents) and max(self.balancer.currents) > self.balancer.fuse_a
+        hard = self.balancer.hard
         for sid, act in self.actuators.items():
             state = self.hass.states.get(act.entity_id)
             if failsafe or not self.control_on.get(sid):
-                self._run(act.release(state, now))
+                self._run(act.release(state, now), sid, now)
             else:
-                self._run(act.step(state, self.balancer.devices[sid], now, hard))
+                self._run(act.step(state, self.balancer.devices[sid], now, hard), sid, now)
+        if not failsafe:
+            self._log_limits(now)
         self._save()
+
+    def _log_limits(self, now: datetime) -> None:
+        """Devices we do not write to: log when they start and stop being limited."""
+        for spec in self.specs:
+            d = self.balancer.devices[spec.id]
+            was, is_ = self._was_limited.get(spec.id, False), d.limited
+            self._was_limited[spec.id] = is_
+            if was == is_ or self.control_on.get(spec.id):
+                continue
+            if is_:
+                self._log(spec.id, f"begränsad till {d.limit_kw:.2f} av {d.requested_kw:.2f} kW (styrs inte)", now)
+            else:
+                self._log(spec.id, "inte längre begränsad", now)
 
     @callback
     def _on_change(self, _event: Event) -> None:
@@ -228,8 +268,17 @@ class PhaseBalancerHub:
                 continue
             # No planner: the device asks for what it draws now (an element for its full power)
             draw = self.draws.get(spec.id, 0.0)
-            if draw > 0.05:
-                out[spec.id] = Request(kw=spec.max_kw if spec.on_off and spec.max_kw > 0 else draw)
+            kw = spec.max_kw if spec.on_off and spec.max_kw > 0 and draw > 0.05 else draw
+            act = self.actuators.get(spec.id)
+            if act is not None and act.engaged and self.control_on.get(spec.id):
+                # While we hold it (a switch off, a charger lowered) its draw is our doing, not its
+                # wish: it keeps asking for what it drew before, so it shows as limited and only
+                # gets its power back when the phases have room for it.
+                kw = max(kw, self._wish.get(spec.id, spec.max_kw if spec.on_off else 0.0))
+            else:
+                self._wish[spec.id] = kw
+            if kw > 0.05:
+                out[spec.id] = Request(kw=kw)
         return out
 
     @callback
@@ -258,6 +307,7 @@ class PhaseBalancerHub:
             "sakring_a": self.balancer.fuse_a,
             **self.balancer.info(),
             "enheter": self._device_list(),
+            "logg": list(reversed(self.log)),
         }
 
     def _device_list(self) -> list[dict[str, Any]]:
@@ -280,6 +330,7 @@ class PhaseBalancerHub:
                 "begart_kw": round(d.requested_kw, 2),
                 "begransad": d.limited,
                 "styrs": self.control_on.get(spec.id, False),
+                "lastbalanserad": self.held(spec.id),
                 "styrning": self.actuators[spec.id].note if spec.id in self.actuators else "",
             })
         return out
