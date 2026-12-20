@@ -97,8 +97,9 @@ class PhaseBalancerHub:
         self.measurement_age_s: float | None = None
         self.draws: dict[str, float] = {}
         self._unsubs: list = []
-        # Control: one actuator per device with a usable control entity (never the battery,
-        # whose own planner already guards the fuse); each is off until its switch is turned on
+        # Control: one actuator per device with a usable control entity (never the battery: its
+        # planner writes the charge rate, following our allocation when its request sensor says
+        # `foljer_tilldelning`); each is off until its switch is turned on
         self.actuators: dict[str, Actuator] = {}
         for spec in self.specs:
             d = self.devices[spec.id]
@@ -179,10 +180,32 @@ class PhaseBalancerHub:
     def controlling(self) -> bool:
         return any(self.control_on.values())
 
+    def follows(self, sid: str) -> bool:
+        """A planner controls the device after our allocation (e.g. Batteriplaneraren, which
+        writes the battery's charge rate from its "Tilldelad" sensor): its request sensor
+        has the attribute `foljer_tilldelning`."""
+        ent = self.devices.get(sid, {}).get(CONF_REQUEST_SENSOR)
+        st = self.hass.states.get(ent) if ent else None
+        return bool(st is not None and st.attributes.get("foljer_tilldelning"))
+
+    def controlled(self, sid: str) -> bool:
+        """We write to the device, or its planner follows our allocation."""
+        return self.control_on.get(sid, False) or self.follows(sid)
+
     def held(self, sid: str) -> bool:
-        """The hub holds the device now: switched off, lowered or set back by us."""
+        """The hub holds the device now: switched off, lowered or set back by us, or limited
+        while its planner follows the allocation."""
         act = self.actuators.get(sid)
-        return act is not None and act.engaged and self.control_on.get(sid, False)
+        if act is not None and act.engaged and self.control_on.get(sid, False):
+            return True
+        return sid not in self.actuators and self.follows(sid) and self.balancer.devices[sid].limited
+
+    def note(self, sid: str) -> str:
+        if sid in self.actuators and self.control_on.get(sid):
+            return self.actuators[sid].note
+        if self.follows(sid):
+            return "planeraren följer tilldelningen"
+        return self.actuators[sid].note if sid in self.actuators else ""
 
     def _log(self, sid: str, text: str, now: datetime) -> None:
         spec = next((s for s in self.specs if s.id == sid), None)
@@ -231,8 +254,9 @@ class PhaseBalancerHub:
             self._was_limited[spec.id] = is_
             if was == is_ or self.control_on.get(spec.id):
                 continue
+            via = "planeraren följer" if self.follows(spec.id) else "styrs inte"
             if is_:
-                self._log(spec.id, f"begränsad till {d.limit_kw:.2f} av {d.requested_kw:.2f} kW (styrs inte)", now)
+                self._log(spec.id, f"begränsad till {d.limit_kw:.2f} av {d.requested_kw:.2f} kW ({via})", now)
             else:
                 self._log(spec.id, "inte längre begränsad", now)
 
@@ -329,8 +353,8 @@ class PhaseBalancerHub:
                 "tilldelad_kw": round(d.limit_kw, 2),
                 "begart_kw": round(d.requested_kw, 2),
                 "begransad": d.limited,
-                "styrs": self.control_on.get(spec.id, False),
+                "styrs": self.controlled(spec.id),
                 "lastbalanserad": self.held(spec.id),
-                "styrning": self.actuators[spec.id].note if spec.id in self.actuators else "",
+                "styrning": self.note(spec.id),
             })
         return out

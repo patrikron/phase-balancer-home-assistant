@@ -51,7 +51,7 @@ Varje enhet med en styrentitet får en brytare `switch.<enhet>_styrning`, av som
 - **Minsta tid på efter återställning** (standard 5 min för element, 10 min för värmepump och relälaster, 0 för laddbox): så länge rör balanseraren inte enheten igen, om inte en fas går över själva säkringen.
 - Balanseraren skriver högst var 10:e sekund till samma entitet och väntar upp till 60 s på att enheten ska visa det skrivna värdet.
 - Stängs brytaren av, går mätningen till `failsafe` eller laddas integrationen om, återställs enheten direkt. Sparade värden överlever en omstart.
-- Batteriet styrs aldrig av balanseraren (en batteriplanerare har eget säkringsskydd).
+- Balanseraren skriver aldrig själv till batteriet. Batteriplaneraren (0.19.0 eller senare) kan i stället följa batteriets tilldelning, se nedan.
 - En laddbox kan inte stängas av med strömmen: lägsta värdet är entitetens `min` (6 A för de flesta).
 
 ## Begäran från en planerare
@@ -63,9 +63,20 @@ En planerare (till exempel en batteri- eller billaddningsplanerare) publicerar e
 
 Utan begäran-sensor räknas det enheten drar just nu som dess önskan (ett element på/av för sin fulla effekt).
 
+Har begäran attributet `foljer_tilldelning: true` styr planeraren enheten efter balanserarens tilldelning. Enheten visas då som styrd, och som lastbalanserad medan den är begränsad.
+
+## Batteriet via Batteriplaneraren
+
+Bara en av dem ska begränsa batteriets laddning, annars kan de motarbeta varandra. Så här tar balanseraren över batteriets säkringsskydd:
+
+1. Lägg till batteriet som enhet (typ batteri, alla tre faser) med batteriets effekt som effektsensor och `sensor.batteriplanerare_laddbegaran` som **Begäran från planerare**.
+2. Välj i Batteriplaneraren **Säkringsskydd för laddtakten: Fasbalanseraren** och ange batteriets sensor `sensor.<batteri>_tilldelad`.
+
+Batteriet får sedan sin plats i turordningen efter klass och prioritet, och planeraren skriver laddtakten efter tilldelningen. I `failsafe` är tilldelningen `unavailable`, och planeraren går då tillbaka till sitt eget skydd.
+
 ## Kända begränsningar
 
-- `select`-entiteter och batteriet styrs inte.
+- `select`-entiteter styrs inte. Batteriet styrs bara via Batteriplaneraren.
 - Fasströmmen tolkas som belopp. Vid export (solceller) räknas strömmen alltså som last, vilket är på den säkra sidan men begränsar mer än nödvändigt.
 - Bara en källa för fasmätningen.
 

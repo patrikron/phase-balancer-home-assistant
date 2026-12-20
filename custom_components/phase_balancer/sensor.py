@@ -118,6 +118,12 @@ class AllocatedSensor(_Sensor):
         super().__init__(hub, "tilldelad", "Tilldelad", subentry_id)
 
     @property
+    def available(self) -> bool:
+        # In failsafe there is no allocation: a planner that follows it (Batteriplaneraren)
+        # then falls back to its own fuse protection
+        return self.hub.status not in (STATUS_FAILSAFE, STATUS_STARTING)
+
+    @property
     def native_value(self) -> float:
         return round(self.hub.balancer.devices[self._subentry_id].limit_kw, 2)
 
@@ -131,7 +137,8 @@ class AllocatedSensor(_Sensor):
             "prioritet": d.get(CONF_PRIORITY),
             "standardklass": d.get(CONF_CLASS),
             "lastbalanserad": self.hub.held(self._subentry_id),
-            "styrning": self.hub.actuators[self._subentry_id].note if self._subentry_id in self.hub.actuators else "",
+            "styrning": self.hub.note(self._subentry_id),
+            "foljs_av_planeraren": self.hub.follows(self._subentry_id),
         }
 
 

@@ -305,3 +305,44 @@ async def test_held_device_is_shown_and_logged(hass: HomeAssistant):
         ("Element Tvättstuga", "begränsad till 0.00 av 1.00 kW (styrs inte)"),
         ("Varmvattenberedare", "stänger av")]
     assert log[1]["faser_a"] == [3.0, 10.0, 19.0]
+
+
+async def test_battery_planner_follows_the_allocation(hass: HomeAssistant, freezer):
+    """Batteriplaneraren writes the charge rate from our allocation: the battery shows as controlled
+    and as load balanced while limited, and its allocation is unavailable in failsafe."""
+    hass.states.async_set("sensor.batteri_effekt", "2000", W)
+    until = (dt_util.utcnow() + timedelta(minutes=30)).isoformat()
+    hass.states.async_set("sensor.laddbegaran", "6", KW | {"klass": "planerad", "min_kw": 0.0, "giltig_till": until,
+                                                          "skal": "laddar 6 kWh", "foljer_tilldelning": True})
+    _phases(hass, 14, 14, 14)          # the battery's 2.9 A is part of it: 3.9 A free per phase = 2.69 kW
+    sub = ConfigSubentryData(
+        data={"kind": "battery", "phases": ["L1", "L2", "L3"], "power_sensor": "sensor.batteri_effekt",
+              "request_sensor": "sensor.laddbegaran", "max_kw": 10.0, "min_kw": 0.0, "priority": 6,
+              "default_class": "planerad", "min_interval_s": 60},
+        subentry_type="device", title="Batteri", unique_id=None)
+    entry = _entry([sub])
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    state = hass.states.get("sensor.batteri_tilldelad")
+    assert abs(float(state.state) - 2.69) < 0.02
+    assert state.attributes["foljs_av_planeraren"] is True
+    assert state.attributes["lastbalanserad"] is True
+    dev = hass.states.get("sensor.fasbalanserare_status").attributes["enheter"][0]
+    assert dev["styrs"] is True and dev["lastbalanserad"] is True
+    assert dev["styrning"] == "planeraren följer tilldelningen"
+    logg = hass.states.get("sensor.fasbalanserare_status").attributes["logg"]
+    assert logg and "planeraren följer" in logg[0]["handling"]
+
+    # The planner stops following (its own guard or none): shown as not controlled again
+    hass.states.async_set("sensor.laddbegaran", "6", KW | {"klass": "planerad", "giltig_till": until,
+                                                          "foljer_tilldelning": False})
+    await hass.async_block_till_done()
+    dev = hass.states.get("sensor.fasbalanserare_status").attributes["enheter"][0]
+    assert dev["styrs"] is False and dev["lastbalanserad"] is False
+
+    # Failsafe: no allocation to follow
+    freezer.tick(timedelta(seconds=90))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.batteri_tilldelad").state == "unavailable"

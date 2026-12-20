@@ -25,8 +25,7 @@ class LimitedSensor(_Entity, BinarySensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        act = self.hub.actuators.get(self._subentry_id)
-        return {"lastbalanserad": self.hub.held(self._subentry_id), "styrning": act.note if act else ""}
+        return {"lastbalanserad": self.hub.held(self._subentry_id), "styrning": self.hub.note(self._subentry_id)}
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry,
