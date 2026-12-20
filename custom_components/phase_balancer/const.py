@@ -1,7 +1,7 @@
 """Constants for Fasbalanserare."""
 
 DOMAIN = "phase_balancer"
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 CONF_FUSE_A = "fuse_a"
 CONF_MARGIN_A = "margin_a"
