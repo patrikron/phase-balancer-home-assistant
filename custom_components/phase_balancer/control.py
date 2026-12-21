@@ -4,11 +4,14 @@ Off by default, per device (a switch entity per device). Pure decision logic: `A
 returns the service call to make, or None. The hub makes the call.
 
 - number (e.g. a charger's current in A): set to the amps the limit allows, never above the
-  value it had when control began; back to that value when the limit is lifted.
+  value it had when control began; back to that value when the limit has room for it.
 - climate (element, heat pump): lower the set temperature by `setback_c` while limited, put it
   back when the limit is lifted. With `climate_off` the thermostat is switched off instead
   (hvac_mode off) and its earlier mode is put back.
 - switch: off while the limit is 0, on again afterwards (only if we turned it off).
+
+A device is given back when its limit covers what it asks for (`_need_kw`), not only when its full
+`max_kw` is free: a heat pump that draws 0.5 kW does not have to wait for room for 1.5 kW.
 
 After a device is given back it is left alone for `min_on_s`, unless a phase is over the fuse itself.
 
@@ -25,7 +28,7 @@ from typing import Any
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import State
 
-from .balancer import EPS, DeviceSpec, DeviceState, kw_to_a
+from .balancer import EPS, DeviceSpec, DeviceState, a_to_kw, kw_to_a
 
 WRITE_GAP_S = 10          # least time between two writes to the same entity
 SETTLE_S = 60             # a device may take this long to show what we wrote
@@ -47,13 +50,6 @@ def _num(value: Any) -> float | None:
         return None
 
 
-def _held(spec: DeviceSpec, d: DeviceState, engaged: bool) -> bool:
-    """Enter when the device gets less than it asks for; stay until its full limit is back."""
-    if engaged:
-        return d.limit_kw + EPS < spec.max_kw
-    return d.limited
-
-
 class Actuator:
     def __init__(self, spec: DeviceSpec, entity_id: str, setback_c: float = 3.0, min_on_s: float = 0.0,
                  climate_off: bool = False) -> None:
@@ -73,6 +69,23 @@ class Actuator:
     @property
     def engaged(self) -> bool:
         return self.saved is not None
+
+    def _need_kw(self, d: DeviceState) -> float:
+        """The limit at which the device is given back: room for what it asks for, not for its
+        highest power. A number goes back to its saved current, so that current must fit.
+        Without a request there is nothing to go by, and the full limit has to be back."""
+        if self.domain == "number":
+            saved = _num(self.saved)
+            need = self.spec.max_kw if saved is None else a_to_kw(saved, len(self.spec.phases))
+        else:
+            need = d.requested_kw if d.requested_kw > 0.05 else self.spec.max_kw
+        return min(need, self.spec.max_kw)
+
+    def _held(self, d: DeviceState) -> bool:
+        """Enter when the device gets less than it asks for; stay until there is room for it again."""
+        if self.engaged:
+            return d.limit_kw + EPS < self._need_kw(d)
+        return d.limited
 
     def dump(self) -> dict[str, Any]:
         return {"saved": self.saved, "written": self.written}
@@ -127,7 +140,7 @@ class Actuator:
         current = self._current(state)
         if current is None:
             return None
-        if not _held(self.spec, d, self.engaged):
+        if not self._held(d):
             return self.release(state, now)
         if not self._can_write(now):
             return None
