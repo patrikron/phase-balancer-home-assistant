@@ -298,7 +298,9 @@ class PhaseBalancerHub:
                 # While we hold it (a switch off, a charger lowered) its draw is our doing, not its
                 # wish: it keeps asking for what it drew before, so it shows as limited and only
                 # gets its power back when the phases have room for it.
-                kw = max(kw, self._wish.get(spec.id, spec.max_kw if spec.on_off else 0.0))
+                # A charger that could charge but does not has no car to charge, and asks for nothing.
+                if not act.idle_by_itself(draw):
+                    kw = max(kw, self._wish.get(spec.id, spec.max_kw if spec.on_off else 0.0))
             else:
                 self._wish[spec.id] = kw
             if kw > 0.05:
@@ -319,7 +321,9 @@ class PhaseBalancerHub:
             self.status = STATUS_FAILSAFE
             self._control(now, failsafe=True)
         else:
-            self.balancer.update(now, currents, self.draws, self._requests(now))
+            held = {s.id for s in self.specs if self.follows(s.id)
+                    or (s.id in self.actuators and self.actuators[s.id].engaged and self.control_on.get(s.id))}
+            self.balancer.update(now, currents, self.draws, self._requests(now), held)
             self.status = STATUS_LIMITING if self.balancer.limiting else STATUS_OK
             self._control(now, failsafe=False)
         async_dispatcher_send(self.hass, self.signal)

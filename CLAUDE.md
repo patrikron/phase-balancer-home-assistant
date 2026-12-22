@@ -4,7 +4,7 @@ Läs hela filen innan du ändrar något. Skriv bara teknisk information om koden
 
 ## Komponenten
 
-`phase_balancer` ("Fasbalanserare"), version **0.5.1**. Håller varje fas under huvudsäkringen och delar ut kvarvarande ström till styrbara enheter efter klass och prioritet. Reglerar i sekunder, till skillnad från planerare (t.ex. `battery_planner`) som planerar per timme mot elpriset. De pratar via entiteter: planeraren publicerar en begäran-sensor, balanseraren publicerar kvar per fas och tilldelning per enhet.
+`phase_balancer` ("Fasbalanserare"), version **0.5.2**. Håller varje fas under huvudsäkringen och delar ut kvarvarande ström till styrbara enheter efter klass och prioritet. Reglerar i sekunder, till skillnad från planerare (t.ex. `battery_planner`) som planerar per timme mot elpriset. De pratar via entiteter: planeraren publicerar en begäran-sensor, balanseraren publicerar kvar per fas och tilldelning per enhet.
 
 - **Skuggläge som standard:** inget skrivs till en enhet förrän dess `switch.<enhet>_styrning` är på (0.2). Batteriet skrivs aldrig härifrån; sedan 0.5.0 kan Batteriplaneraren (0.19.0, `fuse_guard` = `fasbalanserare`) skriva laddtakten efter batteriets `tilldelad`.
 
@@ -22,7 +22,8 @@ Läs hela filen innan du ändrar något. Skriv bara teknisk information om koden
 
 - Klasser i ordning: `maste`, `planerad`, `komfort`, `overskott`.
 - Element och relälaster är på/av (`ON_OFF_KINDS`); laddbox har minsta effekt (6 A × faser).
-- Utan begäran-sensor = enhetens nuvarande drag är dess önskan. Medan styrningen håller enheten (avstängd eller sänkt) begär den det den drog innan (`hub._wish`, 0.4.0), så den visas som begränsad och slås på igen först när faserna har plats.
+- Utan begäran-sensor = enhetens nuvarande drag är dess önskan. Medan styrningen håller enheten (avstängd eller sänkt) begär den det den drog innan (`hub._wish`, 0.4.0), så den visas som begränsad och slås på igen först när faserna har plats. Undantag (0.5.2, `Actuator.idle_by_itself()`): en laddbox som hålls på en ström den kan ladda med men ändå drar 0 begär inget (bilen är full eller urkopplad).
+- En gammal låg gräns får inte bromsa en enhet som inte hålls (0.5.2): `Balancer.update(held=...)` lyfter gränsen direkt till det enheten drar när det ryms. Enheter som hålls höjs fortfarande långsamt, eftersom deras effektsensor kan släpa efter.
 - Hubben släpper (återställer) alla enheter vid failsafe, när brytaren slås av och vid unload.
 - Planerat: reservkälla för fasmätning (t.ex. växelriktarens effekt per fas via Modbus), riktning (export) i fasmätningen.
 

@@ -70,6 +70,15 @@ class Actuator:
     def engaged(self) -> bool:
         return self.saved is not None
 
+    def idle_by_itself(self, draw_kw: float) -> bool:
+        """We hold a charger at a current it can charge with, and it still draws nothing: the car is
+        full or gone, so what it drew before is no longer something it wants."""
+        written = _num(self.written)
+        if self.domain != "number" or not self.engaged or not written or draw_kw > 0.05:
+            return False
+        # 6 A × 3 is 4.14 kW, close to a typical min_kw: allow for rounding
+        return a_to_kw(written, len(self.spec.phases)) >= 0.9 * self.spec.min_kw
+
     def _need_kw(self, d: DeviceState) -> float:
         """The limit at which the device is given back: room for what it asks for, not for its
         highest power. A number goes back to its saved current, so that current must fit.

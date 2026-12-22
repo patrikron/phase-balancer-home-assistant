@@ -346,3 +346,31 @@ async def test_battery_planner_follows_the_allocation(hass: HomeAssistant, freez
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert hass.states.get("sensor.batteri_tilldelad").state == "unavailable"
+
+
+async def test_charger_without_a_car_asks_for_nothing_and_is_given_back(hass: HomeAssistant, freezer):
+    calls = async_mock_service(hass, "number", "set_value")
+    hass.states.async_set("number.goe_amp", "10", {"min": 6, "max": 16})
+    hass.states.async_set("sensor.goe_effekt", "6900", W)
+    _phases(hass, 10, 20, 10)
+    await _setup(hass, [_charger()])
+    await hass.services.async_call("switch", "turn_on", {"entity_id": "switch.laddbox_styrning"}, blocking=True)
+    await hass.async_block_till_done()
+    assert calls[-1].data["value"] == 6
+    # The car is unplugged while the charger is held at 6 A
+    hass.states.async_set("number.goe_amp", "6", {"min": 6, "max": 16})
+    hass.states.async_set("sensor.goe_effekt", "0", W)
+
+    def box():
+        return hass.states.get("sensor.fasbalanserare_status").attributes["enheter"][0]
+
+    for i in range(50):                   # L2 stays busy: no room for 10 A, but no car either
+        freezer.tick(timedelta(seconds=5))
+        _phases(hass, 1, 11, 2)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+        if i == 0:
+            assert box()["begart_kw"] == 0 and box()["begransad"] is False
+            assert hass.states.get("sensor.fasbalanserare_kvar_l2").state == "4.0"
+    assert calls[-1].data["value"] == 10
+    assert box()["lastbalanserad"] is False
