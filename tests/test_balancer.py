@@ -143,3 +143,22 @@ def test_small_overload_waits_for_hold_and_a_large_one_cuts_at_once():
     b2.update(T0, [3, 10, 18.5], draw, on)           # more than 2 A over: off at once
     assert b2.hard
     assert b2.devices["vvb"].limit_kw == 0.0
+
+
+def test_old_low_limit_does_not_hold_back_a_device_that_fits():
+    """The heat pump's limit was lowered while the phase was full. When it starts on a phase with
+    plenty of room it is not limited, unless it is held (then the limit rises slowly)."""
+    pump = DeviceSpec("lvp", "LVP", (2,), 1.5, min_interval_s=600)
+    for held, limited in ((set(), False), ({"lvp"}, True)):
+        b = Balancer(16, 0, [pump], hold_s=0, recover_s=240)
+        b.update(T0, [1, 1, 15.3], {"lvp": 0.35}, {"lvp": Request(0.35)})
+        assert b.devices["lvp"].limit_kw < 0.55
+        b.update(T0 + timedelta(seconds=78), [1.8, 1.6, 8.5], {"lvp": 0.58}, {"lvp": Request(0.58)}, held)
+        assert b.devices["lvp"].limited is limited
+
+
+def test_a_device_that_does_not_fit_is_still_limited():
+    pump = DeviceSpec("lvp", "LVP", (2,), 1.5, min_interval_s=600)
+    b = Balancer(16, 0, [pump], hold_s=0, recover_s=240)
+    b.update(T0, [1, 1, 17], {"lvp": 0.58}, {"lvp": Request(0.58)})
+    assert b.devices["lvp"].limited

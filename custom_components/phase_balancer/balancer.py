@@ -177,8 +177,14 @@ class Balancer:
                 d.day["forlorad_kwh"] += (d.requested_kw - d.limit_kw) * dt / 3600
 
     def update(self, now: datetime, currents: list[float], draws: dict[str, float],
-               requests: dict[str, Request]) -> bool:
-        """Feed a measurement. Returns True when any limit changed."""
+               requests: dict[str, Request], held: frozenset[str] | set[str] = frozenset()) -> bool:
+        """Feed a measurement. Returns True when any limit changed.
+
+        ``held``: devices that are cut right now (by us or by their planner). Their limits only
+        rise slowly. For any other device a limit left over from an earlier shortage is lifted at
+        once to what it draws, when that fits: otherwise a heat pump that starts on a nearly empty
+        phase would count as limited until ``recover_s`` and its ``min_interval_s`` have passed.
+        """
         self._book(now)    # the period up to now is booked with the state that applied then
         self.currents = [abs(c) for c in currents]
         self.day["hogsta_a"] = round(max(self.day["hogsta_a"], max(self.currents)), 1)
@@ -196,6 +202,12 @@ class Balancer:
             d.allocated_kw = alloc.get(spec.id, 0.0)
             target = self._ceiling(spec, alloc)
             old = d.limit_kw
+            if spec.id not in held and draws.get(spec.id, 0.0) > 0.05 and not d.allocated_kw + EPS < d.requested_kw:
+                fits = d.allocated_kw if spec.on_off else min(d.allocated_kw, draws[spec.id])
+                if fits > d.limit_kw + EPS:
+                    # Not a raise of its own: the slow rise of the rest keeps its timers
+                    d.limit_kw = old = fits
+                    changed = True
             if target + EPS < d.limit_kw:
                 d.free_since = None
                 d.over_since = d.over_since or now

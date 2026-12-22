@@ -49,6 +49,8 @@ Varje enhet med en styrentitet får en brytare `switch.<enhet>_styrning`, av som
 
 - Ett värde som någon annan (du eller en automation) ändrar medan balanseraren håller enheten blir det nya värdet att återgå till. För termostater läggs sänkningen på det nya värdet.
 - En enhet släpps när dess fas har plats för det den begär (0.5.1), inte först när det finns plats för dess högsta effekt. En laddbox släpps när det finns plats för det sparade strömvärdet; fram till dess följer strömmen gränsen.
+- En laddbox som hålls på minst sin lägsta laddström men inte drar något (bilen är full eller urkopplad) begär ingen effekt (0.5.2). Den tar då ingen plats från andra enheter och släpps efter återhämtningstiden.
+- En enhet som startar när fasen har plats begränsas inte av en låg gräns som är kvar från en tidigare topp (0.5.2).
 - **Minsta tid på efter återställning** (standard 5 min för element, 10 min för värmepump och relälaster, 0 för laddbox): så länge rör balanseraren inte enheten igen, om inte en fas går över själva säkringen.
 - Balanseraren skriver högst var 10:e sekund till samma entitet och väntar upp till 60 s på att enheten ska visa det skrivna värdet.
 - Stängs brytaren av, går mätningen till `failsafe` eller laddas integrationen om, återställs enheten direkt. Sparade värden överlever en omstart.
