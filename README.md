@@ -83,7 +83,7 @@ Batteriet får sedan sin plats i turordningen efter klass och prioritet, och pla
 
 ## Kända begränsningar
 
-- `select`-entiteter styrs inte. Batteriet styrs bara via Batteriplaneraren.
+- `select`-entiteter styrs inte. Batteriet styrs bara via Batteriplaneraren. Sköter dess eget säkringsskydd batteriet står det "sänks av batteriplaneraren" i loggen (0.6.1).
 - Fasströmmen tolkas som belopp. Vid export (solceller) räknas strömmen alltså som last, vilket är på den säkra sidan men begränsar mer än nödvändigt.
 - Reservmätningen har bara husets totala effekt, inte effekten per fas. Flyttas last mellan faserna utan att totalen ändras märks det först efter 30 minuter.
 

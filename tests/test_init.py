@@ -1,9 +1,11 @@
 from datetime import timedelta
 
+import pytest
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed, async_mock_service
 
@@ -346,6 +348,27 @@ async def test_battery_planner_follows_the_allocation(hass: HomeAssistant, freez
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert hass.states.get("sensor.batteri_tilldelad").state == "unavailable"
+
+
+@pytest.mark.parametrize(("kind", "lage", "skydd", "text"), [
+    ("battery", "styr", "eget", "sänks av batteriplaneraren"),
+    ("battery", "styr", "eget_reserv", "sänks av batteriplaneraren"),
+    ("battery", "styr", "ingen", "styrs inte"),
+    ("battery", "skugga", "eget", "styrs inte"),
+    ("heater", "styr", "eget", "styrs inte"),
+])
+async def test_log_says_when_the_battery_planner_guards_the_battery(hass: HomeAssistant, kind, lage, skydd, text):
+    ent = er.async_get(hass).async_get_or_create("sensor", "battery_planner", "abc_charge_limit")
+    hass.states.async_set(ent.entity_id, "36", {"lage": lage, "skydd": skydd})
+    hass.states.async_set("sensor.batteri_effekt", "7000", W)
+    _phases(hass, 12, 21, 14)
+    await _setup(hass, [ConfigSubentryData(
+        data={"kind": kind, "phases": ["L1", "L2", "L3"], "power_sensor": "sensor.batteri_effekt",
+              "max_kw": 10.0, "min_kw": 0.0, "priority": 6, "default_class": "planerad", "min_interval_s": 60},
+        subentry_type="device", title="Batteri", unique_id=None)])
+    status = hass.states.get("sensor.fasbalanserare_status").attributes
+    assert status["logg"][0]["handling"].endswith(f"({text})")
+    assert status["enheter"][0]["styrs"] is False
 
 
 async def test_charger_without_a_car_asks_for_nothing_and_is_given_back(hass: HomeAssistant, freezer):
