@@ -1,5 +1,5 @@
 // Fasbalanserare – kort med en stapel per fas: okontrollerad last, styrda enheter och det som är kvar.
-const CARD_VERSION = "0.5.2";
+const CARD_VERSION = "0.6.0";
 
 const STATUS_TEXT = { ok: "OK", begransar: "Begränsar", failsafe: "Failsafe", startar: "Startar" };
 const CLASS_TEXT = { maste: "Måste", planerad: "Planerad", komfort: "Komfort", overskott: "Överskott" };
@@ -76,6 +76,7 @@ class PhaseBalancerCard extends HTMLElement {
         .p{padding:16px} .head{display:flex;justify-content:space-between;align-items:baseline}
         .title{font-size:1.1em;font-weight:600} .st{font-size:.9em;color:var(--secondary-text-color,#727272)}
         .st.begransar{color:var(--warning-color,#ff9800)} .st.failsafe{color:var(--error-color,#db4437)}
+        .res{margin-top:6px;font-size:.85em;color:var(--warning-color,#ff9800)}
         .row{display:flex;align-items:center;gap:8px;margin:8px 0}
         .ph{width:24px;font-weight:600} .val{width:56px;text-align:right;font-variant-numeric:tabular-nums}
         .bar{position:relative;flex:1;height:18px;display:flex;background:var(--secondary-background-color,#eee);border-radius:4px;overflow:hidden}
@@ -95,6 +96,7 @@ class PhaseBalancerCard extends HTMLElement {
       <ha-card><div class="p">
         <div class="head"><span class="title">${this._config.title || "Fasbalanserare"}</span>
           <span class="st ${st.state}">${STATUS_TEXT[st.state] || st.state} · ${a.lage || ""}</span></div>
+        ${a.matning === "nat" ? `<div class="res">Fassensorerna är tysta. Strömmen per fas uppskattas från nätets effekt.</div>` : ""}
         ${rows}
         ${showOrder && devs.length ? `<div class="lh">Turordning: överst får plats först och stängs av sist</div>` : ""}
         ${list}

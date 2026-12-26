@@ -10,7 +10,7 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/patrikron/phase-balancer-home-assistant/issues",
   "requirements": [],
-  "version": "0.5.2",
+  "version": "0.6.0",
   "after_dependencies": [
     "http",
     "frontend"

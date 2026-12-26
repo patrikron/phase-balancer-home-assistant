@@ -15,7 +15,11 @@ Utrymmet delas ut i ordning:
 3. En enhet tar bara utrymme på sina egna faser. Ett element på L1 påverkas alltså inte av att L2 är full.
 4. Element och relälaster är antingen på eller av. En laddbox får 0 hellre än mindre än sin lägsta effekt.
 
-Gränsen sänks direkt när en fas går över själva säkringen, och efter en stund (standard 45 s) när den bara ligger över målet (säkring minus marginal). Den höjs igen först när utrymmet har funnits en stund (standard 180 s). Är fasmätningen äldre än 60 s går balanseraren till `failsafe`.
+Gränsen sänks direkt när en fas går över själva säkringen, och efter en stund (standard 45 s) när den bara ligger över målet (säkring minus marginal). Den höjs igen först när utrymmet har funnits en stund (standard 180 s). Är fasmätningen äldre än 60 s används reservmätningen, om den finns. Annars går balanseraren till `failsafe`.
+
+### Reservmätning (0.6.0)
+
+Fyll i **Husets totala näteffekt** (W eller kW, till exempel från växelriktarens elmätare) så fortsätter skyddet när fassensorerna tystnar. Balanseraren utgår då från hur lasten låg på faserna precis innan, lägger till det enheterna drar nu och räknar en ökning av den okända lasten på alla tre faserna, eftersom totalen inte visar vilken fas den ligger på. Uppskattningen är alltså försiktig och kan begränsa mer än nödvändigt. En ökning räknas när den har varat i 30 s. Har fassensorerna varit tysta i mer än 30 minuter, eller aldrig svarat, antas den tyngsta fasen ha minst 1,3 gånger medelströmmen. Är även näteffekten tyst blir det `failsafe`. Statusattributet `matning` är `fas`, `nat` eller `ingen`, och kortet visar när reserven används.
 
 ## Installation
 
@@ -81,7 +85,7 @@ Batteriet får sedan sin plats i turordningen efter klass och prioritet, och pla
 
 - `select`-entiteter styrs inte. Batteriet styrs bara via Batteriplaneraren.
 - Fasströmmen tolkas som belopp. Vid export (solceller) räknas strömmen alltså som last, vilket är på den säkra sidan men begränsar mer än nödvändigt.
-- Bara en källa för fasmätningen.
+- Reservmätningen har bara husets totala effekt, inte effekten per fas. Flyttas last mellan faserna utan att totalen ändras märks det först efter 30 minuter.
 
 ## Utveckling
 

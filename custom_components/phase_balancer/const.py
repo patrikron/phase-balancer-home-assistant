@@ -1,13 +1,14 @@
 """Constants for Fasbalanserare."""
 
 DOMAIN = "phase_balancer"
-VERSION = "0.5.2"
+VERSION = "0.6.0"
 
 CONF_FUSE_A = "fuse_a"
 CONF_MARGIN_A = "margin_a"
 CONF_PHASE_L1 = "phase_l1"
 CONF_PHASE_L2 = "phase_l2"
 CONF_PHASE_L3 = "phase_l3"
+CONF_GRID_POWER = "grid_power"      # reserve measurement when the phase sensors are silent
 CONF_HOLD_S = "hold_s"
 CONF_RECOVER_S = "recover_s"
 CONF_STALE_S = "stale_s"

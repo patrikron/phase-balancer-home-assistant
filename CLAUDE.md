@@ -4,7 +4,7 @@ Läs hela filen innan du ändrar något. Skriv bara teknisk information om koden
 
 ## Komponenten
 
-`phase_balancer` ("Fasbalanserare"), version **0.5.2**. Håller varje fas under huvudsäkringen och delar ut kvarvarande ström till styrbara enheter efter klass och prioritet. Reglerar i sekunder, till skillnad från planerare (t.ex. `battery_planner`) som planerar per timme mot elpriset. De pratar via entiteter: planeraren publicerar en begäran-sensor, balanseraren publicerar kvar per fas och tilldelning per enhet.
+`phase_balancer` ("Fasbalanserare"), version **0.6.0**. Håller varje fas under huvudsäkringen och delar ut kvarvarande ström till styrbara enheter efter klass och prioritet. Reglerar i sekunder, till skillnad från planerare (t.ex. `battery_planner`) som planerar per timme mot elpriset. De pratar via entiteter: planeraren publicerar en begäran-sensor, balanseraren publicerar kvar per fas och tilldelning per enhet.
 
 - **Skuggläge som standard:** inget skrivs till en enhet förrän dess `switch.<enhet>_styrning` är på (0.2). Batteriet skrivs aldrig härifrån; sedan 0.5.0 kan Batteriplaneraren (0.19.0, `fuse_guard` = `fasbalanserare`) skriva laddtakten efter batteriets `tilldelad`.
 
@@ -12,6 +12,7 @@ Läs hela filen innan du ändrar något. Skriv bara teknisk information om koden
 |---|---|
 | `balancer.py` | Ren Python. `free_per_phase()` (säkring − marginal − okontrollerad last; enheternas egen ström räknas tillbaka), `allocate()` (klass, sedan prioritet 10→1, bara egna faser, 0 under min), `Balancer` (gräns per enhet: ner direkt mer än `overload_a` över säkringen (0.4, standard 2 A), efter `hold_s` över målet eller inom överlasten, upp efter `recover_s` och `min_interval_s`; dagsstatistik). |
 | `hub.py` | Läser fassensorer (`last_reported` för färskhet), effektsensorer och begäran-sensorer; kör var 5:e s och vid ändring; `failsafe` när mätningen är äldre än `stale_s`. `held()` = styrningen håller enheten (`lastbalanserad` i status, `tilldelad` och `begransad`). `follows()` (0.5.0): begäran-sensorn har `foljer_tilldelning`, alltså styr planeraren enheten efter tilldelningen; `controlled()` ger `styrs`, `held()` är då sant medan enheten är begränsad och `note()` = "planeraren följer tilldelningen". Loggen (`log`, 50 poster, sparas i `Store` under `_logg`, attributet `logg` nyast först): varje skrivning till en styrd enhet och början/slut på begränsning för enheter som inte styrs. |
+| `reserve.py` | Ren Python (0.6.0). `ReserveMeter`: reserv när fassensorerna är tysta, ur fältet `grid_power` (total näteffekt). `learn()` sparar okänd last per fas och okänd effekt vid varje fasrapport (median av 9), `observe()` håller 30 s av okänd effekt (lägsta räknas, eftersom enheternas sensorer släpar efter nätet), `estimate()` = median per fas + enheternas nuvarande ström + ökningen av okänd effekt på alla faser. Efter 30 min utan fasmätning, eller utan prov, minst 1,3 × medelströmmen. Enheternas effekt med tecken (batteri som laddar ur är negativt). `hub._measure()` väljer källa: attributet `matning` = `fas`/`nat`/`ingen`; bara `ingen` ger failsafe. |
 | `config_flow.py` | Huvudpost (säkring, marginal, L1–L3, tider) + options flow. Underposter av typen `device` (namn, typ, faser, effektsensor, styrentitet, begäran-sensor, max/min kW, prioritet, klass, minsta tid). |
 | `control.py` | Ren beslutslogik per styrentitet (`Actuator.step()`/`release()`): number = ampere ur gränsen (tak = sparat värde, golv = entitetens `min`), climate = börvärde − `setback_c`, eller läge av (`climate_off`, 0.3) med tidigare `hvac_mode` som återställs, switch = av vid gräns 0. Går in vid `limited`, släpper när gränsen rymmer det enheten begär (`_need_kw()`, 0.5.1; number: det sparade strömvärdet, utan begäran: `max_kw`). Andras ändringar blir nytt sparat värde efter `SETTLE_S`. Efter återställning vilar enheten `min_on_s` (standard per typ i `KIND_DEFAULTS`), utom när en fas är över säkringen. Sparat/skrivet värde i `Store`. |
 | `switch.py` | `Styrning` per enhet med styrbar entitet (RestoreEntity, av som standard). |
@@ -25,7 +26,7 @@ Läs hela filen innan du ändrar något. Skriv bara teknisk information om koden
 - Utan begäran-sensor = enhetens nuvarande drag är dess önskan. Medan styrningen håller enheten (avstängd eller sänkt) begär den det den drog innan (`hub._wish`, 0.4.0), så den visas som begränsad och slås på igen först när faserna har plats. Undantag (0.5.2, `Actuator.idle_by_itself()`): en laddbox som hålls på en ström den kan ladda med men ändå drar 0 begär inget (bilen är full eller urkopplad).
 - En gammal låg gräns får inte bromsa en enhet som inte hålls (0.5.2): `Balancer.update(held=...)` lyfter gränsen direkt till det enheten drar när det ryms. Enheter som hålls höjs fortfarande långsamt, eftersom deras effektsensor kan släpa efter.
 - Hubben släpper (återställer) alla enheter vid failsafe, när brytaren slås av och vid unload.
-- Planerat: reservkälla för fasmätning (t.ex. växelriktarens effekt per fas via Modbus), riktning (export) i fasmätningen.
+- Planerat: riktig reservmätning per fas (t.ex. växelriktarens effekt per fas via Modbus), riktning (export) i fasmätningen.
 
 ## Utveckling och test
 
