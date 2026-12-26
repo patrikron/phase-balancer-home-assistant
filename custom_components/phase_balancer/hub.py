@@ -20,9 +20,10 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .balancer import Balancer, DeviceSpec, Request, class_rank
+from .reserve import ReserveMeter
 from .control import CONTROL_DOMAINS, Actuator, Call
 from .const import (
-    CONF_CLASS, CONF_CONTROL_ENTITY, CONF_FUSE_A, CONF_HOLD_S, CONF_KIND, CONF_MARGIN_A, CONF_MAX_KW, CONF_MIN_INTERVAL_S,
+    CONF_CLASS, CONF_CONTROL_ENTITY, CONF_FUSE_A, CONF_GRID_POWER, CONF_HOLD_S, CONF_KIND, CONF_MARGIN_A, CONF_MAX_KW, CONF_MIN_INTERVAL_S,
     CONF_MIN_KW, CONF_OVERLOAD_A, CONF_PHASE_L1, CONF_PHASE_L2, CONF_PHASE_L3, CONF_PHASES, CONF_POWER_SENSOR,
     CONF_PRIORITY, CONF_RECOVER_S, CONF_REQUEST_SENSOR, CONF_SETBACK_C, CONF_MIN_ON_S, CONF_CLIMATE_OFF, CONF_STALE_S, DEFAULT_SETBACK_C,
     DEFAULTS, DOMAIN, KIND_BATTERY, KIND_DEFAULTS, LOG_SIZE, ON_OFF_KINDS,
@@ -35,6 +36,10 @@ STATUS_OK = "ok"
 STATUS_LIMITING = "begransar"
 STATUS_FAILSAFE = "failsafe"
 STATUS_STARTING = "startar"
+
+SOURCE_PHASES = "fas"       # the phase sensors
+SOURCE_GRID = "nat"         # estimated from the grid power
+SOURCE_NONE = "ingen"
 
 
 def _float(state: State | None) -> float | None:
@@ -95,6 +100,9 @@ class PhaseBalancerHub:
                                  overload_a=float(cfg.get(CONF_OVERLOAD_A) or 0))
         self.status = STATUS_STARTING
         self.measurement_age_s: float | None = None
+        self.source = SOURCE_NONE
+        self.reserve = ReserveMeter()
+        self._learned: datetime | None = None   # the phase report the reserve last learned from
         self.draws: dict[str, float] = {}
         self._unsubs: list = []
         # Control: one actuator per device with a usable control entity (never the battery: its
@@ -281,6 +289,39 @@ class PhaseBalancerHub:
             return None
         return [abs(v) for v in values]
 
+    def _grid_kw(self, now: datetime) -> float | None:
+        """The total grid power, or None when it is not configured, missing or silent."""
+        ent = self.cfg.get(CONF_GRID_POWER)
+        state = self.hass.states.get(ent) if ent else None
+        kw = power_kw(state)
+        if kw is None or (now - state.last_reported).total_seconds() > float(self.cfg[CONF_STALE_S]):
+            return None
+        return kw
+
+    def _measure(self, now: datetime) -> list[float] | None:
+        """Phase currents from the phase sensors, else estimated from the grid power."""
+        currents, grid = self._phase_currents(now), self._grid_kw(now)
+        if grid is not None:
+            # Signed power: a battery that delivers lowers the current on its phases
+            devices = [(power_kw(self.hass.states.get(self.devices[s.id].get(CONF_POWER_SENSOR) or "")) or 0.0,
+                        s.phases) for s in self.specs]
+            self.reserve.observe(now, grid, devices)
+            if currents is not None:
+                reported = max(self.hass.states.get(e).last_reported for e in self.phase_ids)
+                if reported != self._learned:
+                    self._learned = reported
+                    self.reserve.learn(now, currents, grid, devices)
+        if currents is not None:
+            source = SOURCE_PHASES
+        elif grid is not None:
+            source, currents = SOURCE_GRID, self.reserve.estimate(now, grid, devices)
+        else:
+            source = SOURCE_NONE
+        if source == SOURCE_GRID and self.source != SOURCE_GRID:
+            _LOGGER.info("Fasmätningen är tyst; räknar på nätets effekt i stället")
+        self.source = source
+        return currents
+
     def _requests(self, now: datetime) -> dict[str, Request]:
         out: dict[str, Request] = {}
         for spec in self.specs:
@@ -314,7 +355,7 @@ class PhaseBalancerHub:
         for spec in self.specs:
             kw = power_kw(self.hass.states.get(self.devices[spec.id].get(CONF_POWER_SENSOR) or ""))
             self.draws[spec.id] = max(0.0, kw or 0.0)
-        currents = self._phase_currents(now)
+        currents = self._measure(now)
         if currents is None:
             if self.status != STATUS_FAILSAFE:
                 _LOGGER.warning("Fasmätningen saknas eller är för gammal (%s s); failsafe", self.measurement_age_s)
@@ -332,6 +373,7 @@ class PhaseBalancerHub:
         return {
             "lage": "styr" if self.controlling else "skugga",
             "matningens_alder_s": None if self.measurement_age_s is None else round(self.measurement_age_s, 1),
+            "matning": self.source,
             "sakring_a": self.balancer.fuse_a,
             **self.balancer.info(),
             "enheter": self._device_list(),
