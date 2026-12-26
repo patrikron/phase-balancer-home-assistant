@@ -14,6 +14,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfPower
 from homeassistant.core import Event, HomeAssistant, State, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.storage import Store
@@ -40,6 +41,8 @@ STATUS_STARTING = "startar"
 SOURCE_PHASES = "fas"       # the phase sensors
 SOURCE_GRID = "nat"         # estimated from the grid power
 SOURCE_NONE = "ingen"
+
+PLANNER_DOMAIN = "battery_planner"
 
 
 def _float(state: State | None) -> float | None:
@@ -196,6 +199,19 @@ class PhaseBalancerHub:
         st = self.hass.states.get(ent) if ent else None
         return bool(st is not None and st.attributes.get("foljer_tilldelning"))
 
+    def planner_guards(self, sid: str) -> bool:
+        """Batteriplaneraren limits the battery with its own fuse guard: its charge limit sensor
+        has `skydd` = `eget` (or `eget_reserv`) and it controls the inverter."""
+        if self.devices.get(sid, {}).get(CONF_KIND) != KIND_BATTERY:
+            return False
+        for ent in er.async_get(self.hass).entities.values():
+            if ent.platform == PLANNER_DOMAIN and ent.domain == "sensor" and ent.unique_id.endswith("_charge_limit"):
+                st = self.hass.states.get(ent.entity_id)
+                if st is not None and st.attributes.get("lage") == "styr" \
+                        and st.attributes.get("skydd") in ("eget", "eget_reserv"):
+                    return True
+        return False
+
     def controlled(self, sid: str) -> bool:
         """We write to the device, or its planner follows our allocation."""
         return self.control_on.get(sid, False) or self.follows(sid)
@@ -262,7 +278,12 @@ class PhaseBalancerHub:
             self._was_limited[spec.id] = is_
             if was == is_ or self.control_on.get(spec.id):
                 continue
-            via = "planeraren följer" if self.follows(spec.id) else "styrs inte"
+            if self.follows(spec.id):
+                via = "planeraren följer"
+            elif self.planner_guards(spec.id):
+                via = "sänks av batteriplaneraren"
+            else:
+                via = "styrs inte"
             if is_:
                 self._log(spec.id, f"begränsad till {d.limit_kw:.2f} av {d.requested_kw:.2f} kW ({via})", now)
             else:
